@@ -59,6 +59,13 @@ export interface CachedObject {
   top: number;
 }
 
+/** 앞 프레임의 따뜻한 칸 — 식으면 그 배경을 덮었다가 걷어 낸다. */
+export interface WarmCell {
+  left: number;
+  top: number;
+  background: string;
+}
+
 export interface RecentMove {
   dr: number;
   dc: number;
@@ -79,6 +86,7 @@ interface FxContext {
   /** 직전 프레임들에서 움직인 물체 — 이번에 멈췄으면 부딪힌 것. */
   recentMoves: Map<string, RecentMove>;
   cache: Map<string, CachedObject>;
+  warmCells: Map<string, WarmCell>;
 }
 
 const DIR_DELTA: Record<Direction, { dr: number; dc: number }> = {
@@ -120,7 +128,7 @@ function cellBlocked(level: Level, row: number, col: number, yellowSolid: boolea
 
 /** 한 프레임의 사건을 찾아 연출을 건다. */
 export function runGridFx(ctx: FxContext): void {
-  const { stack, layer, level, cellSize, durationMs, cue, previous, next, movedNow, recentMoves, cache } = ctx;
+  const { stack, layer, level, cellSize, durationMs, cue, previous, next, movedNow, recentMoves, cache, warmCells } = ctx;
   const d = Math.max(60, durationMs);
   const now = performance.now();
 
@@ -180,7 +188,9 @@ export function runGridFx(ctx: FxContext): void {
     }
     const hitId = (aheadRow >= 0 && aheadCol >= 0 && aheadRow < level.height && aheadCol < level.width)
       ? level.objects[aheadRow][aheadCol]?.motionId : undefined;
-    const hit = hitId ? findElement(stack, hitId) : null;
+    const hitType = hitId ? level.objects[aheadRow][aheadCol]?.type : undefined;
+    // 벽·나무는 흔들지 않는다(2026-11-30 사용자 피드백) — 맞은 공·상자만 작게 밀린다.
+    const hit = hitId && hitType !== 'wall' && hitType !== 'tree' ? findElement(stack, hitId) : null;
     if (hit) {
       const push = Math.max(2, cellSize * 0.06);
       hit.animate([
@@ -218,7 +228,26 @@ export function runGridFx(ctx: FxContext): void {
     ], { duration: d * 2.4, easing: 'ease-out' });
   }
 
-  // ── 3·5. 사라진 물체: 구멍에 빠짐 · 눈사람 위로 올라감 · 녹아 사라짐 · 부서짐.
+  // ── 따뜻한 칸이 식음: 녹거나 부서지는 것과 같은 시간 동안 따뜻한 배경이 걷힌다.
+  for (const [cellKey, warm] of warmCells) {
+    const [row, col] = cellKey.split(',').map(Number);
+    const tile = level.tiles[row]?.[col];
+    if (!tile || tile.isWarm) continue;
+    const cover = document.createElement('div');
+    cover.className = 'grid-fx-cooling';
+    cover.style.left = `${warm.left}px`;
+    cover.style.top = `${warm.top}px`;
+    cover.style.width = `${cellSize}px`;
+    cover.style.height = `${cellSize}px`;
+    cover.style.background = warm.background;
+    layer.appendChild(cover);
+    cover.animate([{ opacity: 1 }, { opacity: 1, offset: 0.15 }, { opacity: 0 }], {
+      duration: d * (cue.phase === 'turn-end' ? 3.2 : 2.2), easing: 'ease-in', fill: 'forwards',
+    }).onfinish = () => cover.remove();
+  }
+
+  // ── 3·5. 사라진 물체: 구멍에 빠짐 · 녹아 사라짐 · 부서짐 · 쪼개짐.
+  //         (눈사람 만들기에 쓰인 공은 잔상 없이 사라지고 새 눈사람의 생성 연출만 보인다.)
   const newSnowmanCells = new Set<string>();
   for (const [id, info] of next) {
     if (info.type !== 'snowman') continue;
@@ -230,12 +259,8 @@ export function runGridFx(ctx: FxContext): void {
     const cached = cache.get(id);
     const tile = level.tiles[info.row]?.[info.col];
     const replacedBy = appearedAt.get(key(info.row, info.col));
-    if (replacedBy) {
-      // 같은 칸에 새 물체가 섰다 — 눈사람이 생긴 칸이면 새 몸의 내려앉기가 말해 주고,
-      // 눈덩이로 바뀌었으면(쪼개기 가운데 조각) 그 칸에 눈가루를 뿌린다.
-      if (next.get(replacedBy)?.type === 'snowball' && cached) puff(layer, cached, cellSize, d, 7);
-      continue;
-    }
+    // 같은 칸에 새 물체가 섰다(눈사람 생성·쪼개기 가운데 조각) — 새 물체의 연출이 말해 준다.
+    if (replacedBy) continue;
     if (!cached) continue;
 
     // 구멍: 제자리가 구멍이면 거기서, 아니면 그 틱에 굴러 들어간 옆 구멍으로 가며 빠진다
@@ -254,22 +279,18 @@ export function runGridFx(ctx: FxContext): void {
       continue;
     }
 
-    if (info.type === 'snowball') {
-      const onto = (['up', 'down', 'left', 'right'] as Direction[])
-        .map((dir) => ({ dir, row: info.row + DIR_DELTA[dir].dr, col: info.col + DIR_DELTA[dir].dc }))
-        .find(({ row, col }) => newSnowmanCells.has(key(row, col)));
-      if (onto) {
-        // 눈사람 만들기: 밀던 공이 옆 칸 공 위로 올라가 얹힌다.
-        const dx = (onto.col - info.col) * cellSize;
-        const dy = (onto.row - info.row) * cellSize;
-        const ghost = makeGhost(layer, cached, cellSize);
-        ghost.animate([
-          { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-          { transform: `translate(${dx * 0.6}px, ${dy * 0.6 - cellSize * 0.35}px) scale(0.85)`, opacity: 1, offset: 0.55 },
-          { transform: `translate(${dx}px, ${dy - cellSize * 0.2}px) scale(0.7)`, opacity: 0 },
-        ], { duration: d * 2.4, easing: 'ease-out' }).onfinish = () => ghost.remove();
-        continue;
-      }
+    // 눈사람 만들기에 쓰인 공(옆 칸에 새 눈사람): 잔상 없이 사라진다(2026-11-30 사용자 결정).
+    if (info.type === 'snowball' && (['up', 'down', 'left', 'right'] as Direction[])
+      .some((dir) => newSnowmanCells.has(key(info.row + DIR_DELTA[dir].dr, info.col + DIR_DELTA[dir].dc)))) continue;
+
+    // 쪼개짐: 크기 2 공이 가운데서 오므라들고, 반쪽이 거기서 양옆으로 나온다.
+    if (info.type === 'snowball' && info.size >= 2) {
+      const ghost = makeGhost(layer, cached, cellSize);
+      ghost.animate([
+        { transform: 'scale(1)', opacity: 1 },
+        { transform: 'scale(0.55)', opacity: 0 },
+      ], { duration: d * 1.4, easing: 'ease-in' }).onfinish = () => ghost.remove();
+      continue;
     }
 
     if (cue.phase === 'turn-end' && SNOW_TYPES.has(info.type)) {
@@ -283,16 +304,17 @@ export function runGridFx(ctx: FxContext): void {
       continue;
     }
 
-    // 부서짐(벽에 눌림·레이저 등): 잠깐 떨리다 부풀며 흩어진다 + 눈가루.
+    // 부서짐(벽에 눌림·레이저 등): 미는 방향의 벽 쪽으로 납작하게 눌리며 사라진다.
     const ghost = makeGhost(layer, cached, cellSize);
-    const shake = Math.max(1.5, cellSize * 0.05);
+    const push = cue.bump ? DIR_DELTA[cue.bump] : null;
+    const flat = !push ? 'scale(0.4)' : push.dc !== 0 ? 'scale(0.15, 1.15)' : 'scale(1.15, 0.15)';
+    const half = !push ? 'scale(0.8)' : push.dc !== 0 ? 'scale(0.6, 1.08)' : 'scale(1.08, 0.6)';
+    const origin = push ? `${50 + push.dc * 45}% ${50 + push.dr * 45}%` : '50% 50%';
     ghost.animate([
-      { transform: 'translate(0, 0) scale(1)', opacity: 1 },
-      { transform: `translate(${shake}px, 0) scale(0.96)`, opacity: 1, offset: 0.15 },
-      { transform: `translate(${-shake}px, 0) scale(0.94)`, opacity: 1, offset: 0.3 },
-      { transform: 'translate(0, 0) scale(1.25)', opacity: 0 },
-    ], { duration: d * 2.2, easing: 'ease-out' }).onfinish = () => ghost.remove();
-    window.setTimeout(() => puff(layer, cached, cellSize, d, 9), d * 0.6);
+      { transform: 'scale(1, 1)', opacity: 1, transformOrigin: origin },
+      { transform: half, opacity: 1, transformOrigin: origin, offset: 0.4 },
+      { transform: flat, opacity: 0, transformOrigin: origin },
+    ], { duration: d * 2, easing: 'ease-in' }).onfinish = () => ghost.remove();
   }
 
   // ── 3·5. 새로 생긴 물체: 쪼개진 반쪽은 가운데 칸에서 미끄러져 나오고, 새 눈사람은
@@ -355,25 +377,4 @@ function makeGhost(layer: HTMLElement, cached: CachedObject, cellSize: number): 
   ghost.style.pointerEvents = 'none';
   layer.appendChild(ghost);
   return ghost;
-}
-
-function puff(layer: HTMLElement, cached: CachedObject, cellSize: number, d: number, count: number): void {
-  const cx = cached.left + cellSize / 2;
-  const cy = cached.top + cellSize / 2;
-  for (let i = 0; i < count; i++) {
-    const angle = (i / count) * Math.PI * 2 + (i % 2) * 0.35;
-    const dist = cellSize * (0.35 + (i % 3) * 0.1);
-    const r = Math.max(2, cellSize * (0.07 + (i % 3) * 0.02));
-    const dot = document.createElement('div');
-    dot.className = 'grid-fx-puff';
-    dot.style.left = `${cx - r}px`;
-    dot.style.top = `${cy - r}px`;
-    dot.style.width = `${r * 2}px`;
-    dot.style.height = `${r * 2}px`;
-    layer.appendChild(dot);
-    dot.animate([
-      { transform: 'translate(0, 0) scale(0.6)', opacity: 0.95 },
-      { transform: `translate(${Math.cos(angle) * dist}px, ${Math.sin(angle) * dist - cellSize * 0.08}px) scale(1)`, opacity: 0 },
-    ], { duration: d * 2.6, easing: 'cubic-bezier(0.1, 0.7, 0.3, 1)' }).onfinish = () => dot.remove();
-  }
 }

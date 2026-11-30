@@ -307,9 +307,7 @@
   overflow: visible;
 }
 .grid-fx-layer > .object { display: flex; align-items: center; justify-content: center; }
-.grid-fx-puff {
+.grid-fx-cooling {
   position: absolute;
-  border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 0 1px rgba(120, 140, 170, 0.35);
+  pointer-events: none;
 }

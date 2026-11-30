@@ -1,7 +1,7 @@
 import { memo, useState, useCallback, useRef, useEffect, useId, useLayoutEffect, type TouchEvent as ReactTouchEvent } from 'react';
 import { BodySkin, GameObject, Level, Tile } from '../../types';
 import { buttonMass, isButtonPressed, isPressedBy, redWallsSolid, yellowWallsSolid } from '../../engine/helpers';
-import { runGridFx, type CachedObject, type GridFxCue, type MotionInfo, type RecentMove } from './gridFx';
+import { runGridFx, type CachedObject, type GridFxCue, type MotionInfo, type RecentMove, type WarmCell } from './gridFx';
 import './Grid.css';
 
 interface GridProps {
@@ -224,6 +224,7 @@ export default function Grid({
   const animationFrameRef = useRef<number | null>(null);
   const fxLayerRef = useRef<HTMLDivElement>(null);
   const fxCacheRef = useRef(new Map<string, CachedObject>());
+  const fxWarmRef = useRef(new Map<string, WarmCell>());
   const recentMovesRef = useRef(new Map<string, RecentMove>());
   const lastCueSeqRef = useRef(0);
   const [box, setBox] = useState({ w: 0, h: 0 });
@@ -369,23 +370,36 @@ export default function Grid({
       runGridFx({
         stack, layer: fxLayerRef.current, level, cellSize, durationMs: animationDurationMs, cue,
         previous: previousPositions, next: nextPositions, movedNow,
-        recentMoves: recentMovesRef.current, cache: fxCacheRef.current,
+        recentMoves: recentMovesRef.current, cache: fxCacheRef.current, warmCells: fxWarmRef.current,
       });
     }
 
     // 사라질 물체의 잔상을 그리려고, 연출을 쓰는 화면에서는 물체 요소와 칸 위치를 기억해 둔다.
+    // 위치는 판의 자기 좌표(px)로 — 화면에서 판이 확대·축소돼 있으면 화면 좌표와 다르다.
     const cache = fxCacheRef.current;
+    const warmCells = fxWarmRef.current;
     cache.clear();
+    warmCells.clear();
     if (fxEnabled) {
       const stackRect = stack.getBoundingClientRect();
+      const zoom = stack.offsetWidth > 0 ? stackRect.width / stack.offsetWidth : 1;
+      const local = (rect: DOMRect) => ({ left: (rect.left - stackRect.left) / zoom, top: (rect.top - stackRect.top) / zoom });
       stack.querySelectorAll<HTMLElement>('[data-motion-id]').forEach((element) => {
         const cell = element.parentElement;
         const id = element.dataset.motionId;
         if (!cell || !id) return;
-        const rect = cell.getBoundingClientRect();
         // 복제본으로 둔다 — React 는 같은 칸의 요소를 다음 물체에 다시 쓰기도 한다.
-        cache.set(id, { element: element.cloneNode(true) as HTMLElement, left: rect.left - stackRect.left, top: rect.top - stackRect.top });
+        cache.set(id, { element: element.cloneNode(true) as HTMLElement, ...local(cell.getBoundingClientRect()) });
       });
+      const cells = stack.querySelectorAll<HTMLElement>('.grid > .grid-cell');
+      for (let row = 0; row < level.height; row++) {
+        for (let col = 0; col < level.width; col++) {
+          if (!level.tiles[row][col].isWarm) continue;
+          const cell = cells[row * level.width + col];
+          if (!cell) continue;
+          warmCells.set(`${row},${col}`, { ...local(cell.getBoundingClientRect()), background: getComputedStyle(cell).background });
+        }
+      }
     }
   }, [animateObjects, animationDurationMs, cellSize, level, fxCue, fxEnabled]);
 
