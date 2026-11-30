@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { gameStateFromCode } from '../../utils/game';
 import { applyMapSkins } from '../../lib/mapSkins';
 import { readPlayCheckpoint, writePlayCheckpoint, type PlayCheckpoint } from '../../utils/playCheckpoint';
@@ -13,15 +13,10 @@ import {
 import { soulChangedBody } from '../../utils/level';
 import Grid from '../editor/Grid';
 import { blockedMoveDirection, makeFxCue, type GridFxCue } from '../editor/gridFx';
-import type { Direction } from '../../types';
-import {
-  ANIMATION_SPEED_STEP,
-  DEFAULT_ANIMATION_SPEED,
-  MAX_ANIMATION_SPEED,
-  MIN_ANIMATION_SPEED,
-  animationFrameDelayMs,
-  animationMovementDurationMs,
-} from '../../utils/animation';
+import { ANIMATION_SPEED_STEP, MAX_ANIMATION_SPEED, MIN_ANIMATION_SPEED } from '../../utils/animation';
+import { useTurnPlayback, type PlaybackStep } from '../editor/useTurnPlayback';
+import { useHeldInput, playKeyCommand, type CommandOutcome, type PlayCommand } from '../editor/useHeldInput';
+import { loadAnimationPrefs, saveAnimationPrefs } from '../editor/playPrefs';
 import '../editor/Simulator.css';
 import '../editor/PlayView.css';
 
@@ -41,11 +36,6 @@ interface RecordingState {
   // states[n] is the derived state after moves.slice(0, n). Keeping this timeline
   // makes both a new move and undo O(1) turns instead of replaying from move zero.
   states: StepState[];
-}
-
-interface ActivePlayback {
-  finalState: StepState;
-  frames: NonNullable<StepState['frames']>;
 }
 
 interface TouchStart {
@@ -83,21 +73,21 @@ export default function SolutionRecorder({
   const [checkpoint, setCheckpoint] = useState<PlayCheckpoint | null>(
     () => playerId ? readPlayCheckpoint(playerId, mapId, code) : null,
   );
-  const [animationEnabled, setAnimationEnabled] = useState(false);
-  const [animationSpeed, setAnimationSpeed] = useState(DEFAULT_ANIMATION_SPEED);
-  const [isAnimating, setIsAnimating] = useState(false);
+  const [animationEnabled, setAnimationEnabled] = useState(() => loadAnimationPrefs().enabled);
+  const [animationSpeed, setAnimationSpeed] = useState(() => loadAnimationPrefs().speed);
   const [fxCue, setFxCue] = useState<GridFxCue | null>(null);
-  const animationSpeedRef = useRef(animationSpeed);
-  const playbackTimerRef = useRef<number | null>(null);
-  const playbackIdRef = useRef(0);
-  const activePlaybackRef = useRef<ActivePlayback | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const touchStartRef = useRef<TouchStart | null>(null);
   const lastTapRef = useRef<{ x: number; y: number; at: number } | null>(null);
-  // Same as the Simulator: after a turn that moved the soul into another body, the held
-  // key's auto-repeat is neither played nor recorded until a fresh key press.
-  const ignoreKeyRepeatRef = useRef(false);
+
+  // 판정·기록은 입력하는 순간 이 기록(recordingRef)에서 끝난다. 화면(displayState)은 재생 줄이 뒤따라 보인다
+  // (2026-11-30 사용자 요청 — Baba Is You 같은 조작감. 예전엔 재생 중 입력을 버렸다).
+  const recordingRef = useRef<RecordingState>(recording);
+  const setRec = useCallback((next: RecordingState) => {
+    recordingRef.current = next;
+    setRecording(next);
+  }, []);
 
   const moves = recording.moves;
   const recordedState = recording.states[recording.states.length - 1] ?? null;
@@ -107,147 +97,99 @@ export default function SolutionRecorder({
   const cleared = state?.status === 'cleared';
   const soulEnabled = !!startLevel?.soulSwapEnabled;
 
-  useEffect(() => () => {
-    playbackIdRef.current += 1;
-    activePlaybackRef.current = null;
-    if (playbackTimerRef.current !== null) window.clearTimeout(playbackTimerRef.current);
+  const show = useCallback((next: StepState, cue: GridFxCue | null) => {
+    setFxCue(cue);
+    setDisplayState(next);
   }, []);
-
-  const finishPlaybackNow = useCallback(() => {
-    const playback = activePlaybackRef.current;
-    if (!playback) return;
-    playbackIdRef.current += 1;
-    activePlaybackRef.current = null;
-    if (playbackTimerRef.current !== null) {
-      window.clearTimeout(playbackTimerRef.current);
-      playbackTimerRef.current = null;
-    }
-    setDisplayState(playback.finalState);
-    setIsAnimating(false);
-  }, []);
-
-  const playFrames = useCallback((nextState: StepState, frames: NonNullable<StepState['frames']>, bump: Direction | null) => {
-    if (playbackTimerRef.current !== null) window.clearTimeout(playbackTimerRef.current);
-    const playbackId = playbackIdRef.current + 1;
-    playbackIdRef.current = playbackId;
-    activePlaybackRef.current = { finalState: nextState, frames };
-    setIsAnimating(true);
-
-    let frameIndex = 0;
-    const showNextFrame = () => {
-      if (playbackId !== playbackIdRef.current) return;
-      const frame = frames[frameIndex];
-      const isLastFrame = frameIndex === frames.length - 1;
-      setFxCue(makeFxCue(frame.phase, frameIndex === 0 ? bump : null));
-      setDisplayState({
-        level: frame.level,
-        status: isLastFrame ? nextState.status : 'playing',
-        turnCount: nextState.turnCount,
-      });
-
-      if (isLastFrame) {
-        playbackTimerRef.current = null;
-        activePlaybackRef.current = null;
-        setIsAnimating(false);
-        return;
-      }
-
-      const delay = animationFrameDelayMs(frame.phase, animationSpeedRef.current);
-      frameIndex += 1;
-      playbackTimerRef.current = window.setTimeout(showNextFrame, delay);
-    };
-
-    showNextFrame();
-  }, []);
+  const playback = useTurnPlayback<StepState>(show, animationSpeed);
+  const { cancel: cancelPlayback, flush: flushPlayback, enqueue } = playback;
 
   useEffect(() => {
-    animationSpeedRef.current = animationSpeed;
-  }, [animationSpeed]);
+    saveAnimationPrefs({ enabled: animationEnabled, speed: animationSpeed });
+  }, [animationEnabled, animationSpeed]);
 
   const handleAnimationToggle = useCallback((enabled: boolean) => {
     setAnimationEnabled(enabled);
     if (!enabled) {
-      finishPlaybackNow();
+      flushPlayback();
       setFxCue(null);
     }
-  }, [finishPlaybackNow]);
+  }, [flushPlayback]);
 
-  const push = useCallback((m: SolutionMove) => {
-    if (!recordedState || recordedState.status !== 'playing' || isAnimating) return;
+  const savingRef = useRef(saving);
+  useEffect(() => { savingRef.current = saving; }, [saving]);
+
+  const dispatch = useCallback((cmd: PlayCommand): CommandOutcome => {
+    const STOP: CommandOutcome = { repeat: false };
+    if (savingRef.current) return STOP;
+    const rec = recordingRef.current;
+    if (cmd === 'undo' || cmd === 'reset') {
+      if (rec.moves.length === 0) return STOP;
+      const keep = cmd === 'undo' ? rec.states.length - 1 : 1;
+      const next: RecordingState = { moves: rec.moves.slice(0, keep - 1), states: rec.states.slice(0, keep) };
+      setRec(next);
+      cancelPlayback();
+      show(next.states[next.states.length - 1], null);
+      return { repeat: cmd === 'undo' && next.moves.length > 0 };
+    }
+    const current = rec.states[rec.states.length - 1];
+    if (!current || current.status !== 'playing') return STOP;
+    if (cmd === 'soul' && !soulEnabled) return STOP;
+    const m: SolutionMove = cmd;
     setError(null);
-    const animatedState = advanceSolutionState(recordedState, m, true);
-    if (m !== 'soul' && soulChangedBody(recordedState.level, animatedState.level)) ignoreKeyRepeatRef.current = true;
+    const animatedState = advanceSolutionState(current, m, true);
     const nextState: StepState = {
       level: animatedState.level,
       status: animatedState.status,
       turnCount: animatedState.turnCount,
     };
-    setRecording((prev) => ({ moves: [...prev.moves, m], states: [...prev.states, nextState] }));
+    setRec({ moves: [...rec.moves, m], states: [...rec.states, nextState] });
 
     const frames = animatedState.frames ?? [];
     if (animationEnabled && frames.some(frame => frame.phase === 'movement')) {
-      playFrames(nextState, frames, blockedMoveDirection(recordedState.level, nextState.level, m));
+      const bump = blockedMoveDirection(current.level, nextState.level, m);
+      const last = frames.length - 1;
+      enqueue(frames.map((frame, index): PlaybackStep<StepState> => ({
+        display: { level: frame.level, status: index === last ? nextState.status : 'playing', turnCount: nextState.turnCount },
+        cue: makeFxCue(frame.phase, index === 0 ? bump : null),
+        phase: frame.phase,
+      })));
     } else {
-      // 대기 턴처럼 움직임이 없는 턴도 녹기·크기 변화 연출은 보인다.
-      // 막힌 입력(프레임 없음)은 그 방향으로 툭 튕긴다.
-      setFxCue(animationEnabled && m !== 'soul' ? makeFxCue('turn-end', blockedMoveDirection(recordedState.level, nextState.level, m)) : null);
-      setDisplayState(nextState);
+      // 대기 턴처럼 움직임이 없는 턴도 녹기·크기 변화 연출은 보인다. 막힌 입력(프레임 없음)은 그 방향으로 툭 튕긴다.
+      enqueue([{
+        display: nextState,
+        cue: animationEnabled && m !== 'soul' ? makeFxCue('turn-end', blockedMoveDirection(current.level, nextState.level, m)) : null,
+        phase: null,
+      }]);
     }
-  }, [animationEnabled, isAnimating, playFrames, recordedState]);
+    if (m === 'soul') return STOP;
+    const blocked = m !== 'wait' && frames.length === 0;
+    return { repeat: !blocked && nextState.status === 'playing' && !soulChangedBody(current.level, nextState.level) };
+  }, [animationEnabled, cancelPlayback, enqueue, setRec, show, soulEnabled]);
 
-  const undo = useCallback(() => {
-    if (isAnimating || recording.moves.length === 0) return;
-    const states = recording.states.slice(0, -1);
-    setRecording({ moves: recording.moves.slice(0, -1), states });
-    setFxCue(null);
-    setDisplayState(states[states.length - 1] ?? null);
-  }, [isAnimating, recording]);
-  const reset = useCallback(() => {
-    if (isAnimating || recording.moves.length === 0) return;
-    const states = recording.states.slice(0, 1);
-    setRecording({ moves: [], states });
-    setFxCue(null);
-    setDisplayState(states[0] ?? null);
-  }, [isAnimating, recording]);
+  const input = useHeldInput({
+    enabled: !!startLevel,
+    dispatch,
+    pending: playback.pending,
+    repeatGapMs: () => (animationEnabled ? 0 : 140),
+    mapKey: (event) => playKeyCommand(event, soulEnabled),
+  });
 
-  useEffect(() => {
-    if (!startLevel) return;
-    const onKey = (e: KeyboardEvent) => {
-      // Ctrl/⌘+Z 는 에디터처럼 되돌리기(한 수 무르기). 그 밖의 Alt/Ctrl/⌘ 조합은 브라우저·앱 단축키다
-      // (Alt+← = 뒤로가기 등) — 이동으로 기록하지 않는다.
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === 'KeyZ') {
-        e.preventDefault();
-        undo();
-        return;
-      }
-      if (e.altKey || e.ctrlKey || e.metaKey) return;
-      if (e.key === ' ') e.preventDefault();
-      if (!e.repeat) ignoreKeyRepeatRef.current = false;
-      else if (ignoreKeyRepeatRef.current) return;
-      switch (e.key) {
-        case 'ArrowUp': push('up'); return;
-        case 'ArrowDown': push('down'); return;
-        case 'ArrowLeft': push('left'); return;
-        case 'ArrowRight': push('right'); return;
-        case ' ': push('wait'); return;
-      }
-      // 글자 키는 물리 키(e.code)로 본다 — 한글 입력 상태에서도 W/A/S/D·Z·R·M 이 동작하도록.
-      switch (e.code) {
-        case 'KeyW': push('up'); break;
-        case 'KeyS': push('down'); break;
-        case 'KeyA': push('left'); break;
-        case 'KeyD': push('right'); break;
-        case 'KeyZ': undo(); break;
-        case 'KeyR': reset(); break;
-        case 'KeyM': if (soulEnabled) push('soul'); break;
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [startLevel, soulEnabled, push, undo, reset]);
+  // 화면 버튼: 누르고 있으면 키처럼 계속 간다.
+  const holdButton = (cmd: PlayCommand) => ({
+    onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => {
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      input.press(cmd, `pointer:${cmd}`);
+    },
+    onPointerUp: () => input.release(`pointer:${cmd}`),
+    onPointerCancel: () => input.release(`pointer:${cmd}`),
+    onLostPointerCapture: () => input.release(`pointer:${cmd}`),
+    onClick: (event: ReactMouseEvent<HTMLButtonElement>) => { if (event.detail === 0) dispatch(cmd); },
+  });
 
   const saveCheckpoint = () => {
-    if (recordedState?.status !== 'playing' || saving || isAnimating) return;
+    if (recordedState?.status !== 'playing' || saving) return;
     const next = { moves, turnCount: recordedState.turnCount };
     setCheckpoint(next);
     const persisted = playerId && writePlayCheckpoint(playerId, mapId, code, next);
@@ -255,19 +197,19 @@ export default function SolutionRecorder({
   };
 
   const resumeCheckpoint = () => {
-    if (!startLevel || !checkpoint || saving || isAnimating) return;
+    if (!startLevel || !checkpoint || saving) return;
     const next = createRecordingState(startLevel, checkpoint.moves);
     const nextState = next.states[next.states.length - 1];
     if (nextState.status !== 'playing') {
       setError('이 세이브포인트에서는 더 진행할 수 없습니다. 새 지점을 저장해 주세요.');
       return;
     }
-    ignoreKeyRepeatRef.current = true;
+    input.releaseAll();
     touchStartRef.current = null;
     lastTapRef.current = null;
-    setRecording(next);
-    setFxCue(null);
-    setDisplayState(nextState);
+    setRec(next);
+    cancelPlayback();
+    show(nextState, null);
     setError(null);
   };
 
@@ -283,7 +225,7 @@ export default function SolutionRecorder({
     }
   };
 
-  const disabled = !playing || saving || isAnimating;
+  const disabled = !playing || saving;
 
   const handleTouchStart = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType !== 'touch' || disabled) return;
@@ -300,7 +242,7 @@ export default function SolutionRecorder({
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
     if (Math.max(Math.abs(dx), Math.abs(dy)) >= 28) {
-      push(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+      dispatch(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
       lastTapRef.current = null;
       return;
     }
@@ -311,11 +253,11 @@ export default function SolutionRecorder({
       && Math.hypot(event.clientX - previousTap.x, event.clientY - previousTap.y) <= 32;
     if (isDoubleTap) {
       lastTapRef.current = null;
-      push('wait');
+      dispatch('wait');
     } else {
       lastTapRef.current = { x: event.clientX, y: event.clientY, at: event.timeStamp };
     }
-  }, [push]);
+  }, [dispatch]);
 
   const cancelTouch = useCallback(() => { touchStartRef.current = null; }, []);
 
@@ -358,13 +300,13 @@ export default function SolutionRecorder({
                 <output>{animationSpeed.toFixed(2).replace(/\.00$/, '')}배</output>
               </label>
             )}
-            <button onClick={undo} disabled={moves.length === 0 || saving || isAnimating}>되돌리기 (Z)</button>
-            <button onClick={reset} disabled={moves.length === 0 || saving || isAnimating}>초기화 (R)</button>
+            <button {...holdButton('undo')} disabled={moves.length === 0 || saving}>되돌리기 (Z)</button>
+            <button onClick={() => dispatch('reset')} disabled={moves.length === 0 || saving}>초기화 (R)</button>
             <button onClick={saveCheckpoint} disabled={disabled}>
               {checkpoint ? '세이브포인트 덮어쓰기' : '세이브포인트 저장'}
             </button>
             {checkpoint && (
-              <button onClick={resumeCheckpoint} disabled={saving || isAnimating}>
+              <button onClick={resumeCheckpoint} disabled={saving}>
                 턴 {checkpoint.turnCount}부터 이어하기
               </button>
             )}
@@ -394,24 +336,24 @@ export default function SolutionRecorder({
             onPointerDown={handleTouchStart}
             onPointerUp={handleTouchEnd}
             onPointerCancel={cancelTouch}>
-            <Grid level={state.level} highlightPlayer animateObjects={isAnimating && animationEnabled} animationDurationMs={animationMovementDurationMs(animationSpeed)} fxCue={fxCue} fxEnabled={animationEnabled} />
+            <Grid level={state.level} highlightPlayer animateObjects={playback.busy && animationEnabled} animationDurationMs={playback.durationMs} fxCue={fxCue} fxEnabled={animationEnabled} />
           </div>
 
           <div className="sim-touch-pad">
-            <p className="sim-swipe-hint">스와이프하여 이동 · 두 번 탭하여 대기</p>
+            <p className="sim-swipe-hint">스와이프하여 이동 · 두 번 탭하여 대기 · 버튼은 누르고 있으면 계속 갑니다</p>
             <div className="dpad">
-              <button className="dpad-btn dpad-up" onClick={() => push('up')} disabled={disabled} aria-label="위">▲</button>
-              <button className="dpad-btn dpad-left" onClick={() => push('left')} disabled={disabled} aria-label="왼쪽">◀</button>
-              <button className="dpad-btn dpad-center" onClick={() => push('wait')} disabled={disabled} aria-label="대기">⏸</button>
-              <button className="dpad-btn dpad-right" onClick={() => push('right')} disabled={disabled} aria-label="오른쪽">▶</button>
-              <button className="dpad-btn dpad-down" onClick={() => push('down')} disabled={disabled} aria-label="아래">▼</button>
+              <button className="dpad-btn dpad-up" {...holdButton('up')} disabled={disabled} aria-label="위">▲</button>
+              <button className="dpad-btn dpad-left" {...holdButton('left')} disabled={disabled} aria-label="왼쪽">◀</button>
+              <button className="dpad-btn dpad-center" {...holdButton('wait')} disabled={disabled} aria-label="대기">⏸</button>
+              <button className="dpad-btn dpad-right" {...holdButton('right')} disabled={disabled} aria-label="오른쪽">▶</button>
+              <button className="dpad-btn dpad-down" {...holdButton('down')} disabled={disabled} aria-label="아래">▼</button>
             </div>
             <div className="dpad-aux">
               {soulEnabled && (
-                <button onClick={() => push('soul')} disabled={disabled}>🌀 영혼이동 (M)</button>
+                <button onClick={() => dispatch('soul')} disabled={disabled}>🌀 영혼이동 (M)</button>
               )}
-              <button onClick={undo} disabled={moves.length === 0 || saving || isAnimating}>↩ 되돌리기</button>
-              <button onClick={reset} disabled={moves.length === 0 || saving || isAnimating}>⟳ 초기화</button>
+              <button {...holdButton('undo')} disabled={moves.length === 0 || saving}>↩ 되돌리기</button>
+              <button onClick={() => dispatch('reset')} disabled={moves.length === 0 || saving}>⟳ 초기화</button>
             </div>
           </div>
         </div>

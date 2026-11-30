@@ -391,7 +391,12 @@ export default function Grid({
         const id = element.dataset.motionId;
         if (!cell || !id) return;
         // 복제본으로 둔다 — React 는 같은 칸의 요소를 다음 물체에 다시 쓰기도 한다.
-        cache.set(id, { element: element.cloneNode(true) as HTMLElement, ...local(cell.getBoundingClientRect()) });
+        const spot = nextPositions.get(id);
+        if (!spot) return;
+        cache.set(id, {
+          element: element.cloneNode(true) as HTMLElement, row: spot.row, col: spot.col, cellSize,
+          ...local(cell.getBoundingClientRect()),
+        });
       });
       const cells = stack.querySelectorAll<HTMLElement>('.grid > .grid-cell');
       for (let row = 0; row < level.height; row++) {
@@ -399,7 +404,7 @@ export default function Grid({
           if (!level.tiles[row][col].isWarm) continue;
           const cell = cells[row * level.width + col];
           if (!cell) continue;
-          warmCells.set(`${row},${col}`, { ...local(cell.getBoundingClientRect()), background: getComputedStyle(cell).background });
+          warmCells.set(`${row},${col}`, { row, col, ...local(cell.getBoundingClientRect()), background: getComputedStyle(cell).background });
         }
       }
     }

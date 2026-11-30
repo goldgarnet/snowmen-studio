@@ -54,6 +54,10 @@ export interface MotionInfo {
 }
 
 export interface CachedObject {
+  row: number;
+  col: number;
+  /** 기억할 때의 칸 크기 — 그 사이 판이 커지거나 줄었으면 잔상 그림을 맞춘다. */
+  cellSize: number;
   element: HTMLElement;
   left: number;
   top: number;
@@ -61,6 +65,8 @@ export interface CachedObject {
 
 /** 앞 프레임의 따뜻한 칸 — 식으면 그 배경을 덮었다가 걷어 낸다. */
 export interface WarmCell {
+  row: number;
+  col: number;
   left: number;
   top: number;
   background: string;
@@ -129,6 +135,21 @@ function cellBlocked(level: Level, row: number, col: number, yellowSolid: boolea
 /** 한 프레임의 사건을 찾아 연출을 건다. */
 export function runGridFx(ctx: FxContext): void {
   const { stack, layer, level, cellSize, durationMs, cue, previous, next, movedNow, recentMoves, cache, warmCells } = ctx;
+
+  // 잔상 자리는 지금 판에서 다시 잰다. 기억한 뒤 화면 배치가 바뀌어(안내 문구 줄 수가 달라지는 등)
+  // 칸 크기가 바뀌면, 기억해 둔 px 자리가 어긋난다(2026-11-30 점검 — 폰 너비 풀이 보기 마지막 스텝).
+  const stackRect = stack.getBoundingClientRect();
+  const zoom = stack.offsetWidth > 0 ? stackRect.width / stack.offsetWidth : 1;
+  const cellEls = stack.querySelectorAll<HTMLElement>('.grid > .grid-cell');
+  const place = (spot: { row: number; col: number; left: number; top: number }) => {
+    const cell = cellEls[spot.row * level.width + spot.col];
+    if (!cell) return;
+    const rect = cell.getBoundingClientRect();
+    spot.left = (rect.left - stackRect.left) / zoom;
+    spot.top = (rect.top - stackRect.top) / zoom;
+  };
+  cache.forEach(place);
+  warmCells.forEach(place);
   const d = Math.max(60, durationMs);
   const now = performance.now();
 
@@ -375,6 +396,9 @@ function makeGhost(layer: HTMLElement, cached: CachedObject, cellSize: number): 
   const ghost = cached.element.cloneNode(true) as HTMLElement;
   ghost.removeAttribute('data-motion-id');
   ghost.style.position = 'absolute';
+  if (cached.cellSize !== cellSize && ghost.firstElementChild) {
+    (ghost.firstElementChild as HTMLElement).style.transform = `scale(${cellSize / cached.cellSize})`;
+  }
   ghost.style.left = `${cached.left}px`;
   ghost.style.top = `${cached.top}px`;
   ghost.style.width = `${cellSize}px`;
