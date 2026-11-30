@@ -1,17 +1,13 @@
-import { useEffect, useCallback, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useCallback, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { GameState, Direction } from '../../types';
-import { executeTurn, executeSkipTurn, cycleSoul, isLevelCleared, type TurnResult } from '../../engine/turn';
-import {
-  ANIMATION_SPEED_STEP,
-  DEFAULT_ANIMATION_SPEED,
-  MAX_ANIMATION_SPEED,
-  MIN_ANIMATION_SPEED,
-  animationFrameDelayMs,
-  animationMovementDurationMs,
-} from '../../utils/animation';
+import { executeTurn, executeSkipTurn, cycleSoul, isLevelCleared } from '../../engine/turn';
+import { ANIMATION_SPEED_STEP, MAX_ANIMATION_SPEED, MIN_ANIMATION_SPEED } from '../../utils/animation';
 import { soulChangedBody } from '../../utils/level';
 import Grid from './Grid';
 import { blockedMoveDirection, makeFxCue, type GridFxCue } from './gridFx';
+import { useTurnPlayback, type PlaybackStep } from './useTurnPlayback';
+import { useHeldInput, playKeyCommand, type CommandOutcome, type PlayCommand } from './useHeldInput';
+import { loadAnimationPrefs, saveAnimationPrefs } from './playPrefs';
 import './Simulator.css';
 
 interface SimulatorProps {
@@ -22,12 +18,6 @@ interface SimulatorProps {
   title?: string;
 }
 
-interface ActivePlayback {
-  result: TurnResult;
-  history: GameState['history'];
-  turnCount: number;
-}
-
 interface TouchStart {
   pointerId: number;
   x: number;
@@ -35,193 +25,142 @@ interface TouchStart {
   at: number;
 }
 
+// 연출을 끈 화면에서 방향키를 누르고 있을 때 수 사이 간격.
+const NO_ANIMATION_REPEAT_MS = 140;
+const STOP: CommandOutcome = { repeat: false };
+
 export default function Simulator({ gameState, setGameState, onBack, backLabel = '나가기', title }: SimulatorProps) {
-  // Keep the existing immediate-play behavior until the player opts in.
-  const [animationEnabled, setAnimationEnabled] = useState(false);
-  const [animationSpeed, setAnimationSpeed] = useState(DEFAULT_ANIMATION_SPEED);
-  const [isAnimating, setIsAnimating] = useState(false);
+  const [animationEnabled, setAnimationEnabled] = useState(() => loadAnimationPrefs().enabled);
+  const [animationSpeed, setAnimationSpeed] = useState(() => loadAnimationPrefs().speed);
   const [fxCue, setFxCue] = useState<GridFxCue | null>(null);
-  const animationSpeedRef = useRef(animationSpeed);
-  const playbackTimerRef = useRef<number | null>(null);
-  const playbackIdRef = useRef(0);
-  const activePlaybackRef = useRef<ActivePlayback | null>(null);
   const touchStartRef = useRef<TouchStart | null>(null);
   const lastTapRef = useRef<{ x: number; y: number; at: number } | null>(null);
-  // Set by a turn that moved the soul into another body: the browser's auto-repeat of the
-  // key still held from that turn is ignored until a fresh key press, so walking into a
-  // hole does not walk the new body straight on.
-  const ignoreKeyRepeatRef = useRef(false);
 
-  useEffect(() => () => {
-    playbackIdRef.current += 1;
-    activePlaybackRef.current = null;
-    if (playbackTimerRef.current !== null) window.clearTimeout(playbackTimerRef.current);
-  }, []);
+  // 판정은 입력하는 순간 이 판(logical)에서 끝난다. 화면(gameState)은 재생 줄이 뒤따라 보인다.
+  const logicalRef = useRef<GameState>(gameState);
+  // 이 화면이 내보낸 판들. 재생 중에는 판이 연달아 바뀌어 부모가 조금 늦은 판으로 다시 그릴 수 있다 —
+  // 그 판을 '바깥(에디터)이 바꾼 판'으로 잘못 알면 판정이 뒤로 돌아가 입력이 사라진다(시험에서 확인).
+  const ownStatesRef = useRef<WeakSet<GameState>>(new WeakSet([gameState]));
 
-  const finishPlaybackNow = useCallback(() => {
-    const playback = activePlaybackRef.current;
-    if (!playback) return;
+  const show = useCallback((gs: GameState, cue: GridFxCue | null) => {
+    ownStatesRef.current.add(gs);
+    setFxCue(cue);
+    setGameState(gs);
+  }, [setGameState]);
 
-    // Invalidate queued frame callbacks before showing the engine's already-computed
-    // terminal state. The input remains one turn with one undo snapshot.
-    playbackIdRef.current += 1;
-    activePlaybackRef.current = null;
-    if (playbackTimerRef.current !== null) {
-      window.clearTimeout(playbackTimerRef.current);
-      playbackTimerRef.current = null;
+  const playback = useTurnPlayback<GameState>(show, animationSpeed);
+  const { cancel: cancelPlayback, flush: flushPlayback, enqueue } = playback;
+
+  // 바깥(에디터)이 판을 바꿨으면 그 판에서 다시 시작한다.
+  useEffect(() => {
+    if (!ownStatesRef.current.has(gameState)) {
+      ownStatesRef.current.add(gameState);
+      logicalRef.current = gameState;
+      cancelPlayback();
     }
-    setGameState({
-      level: playback.result.level,
-      status: playback.result.status,
-      turnCount: playback.turnCount,
-      history: playback.history,
-    });
-    setIsAnimating(false);
-  }, [setGameState]);
-
-  const playFrames = useCallback((result: TurnResult, history: GameState['history'], turnCount: number, bump: Direction | null) => {
-    if (playbackTimerRef.current !== null) window.clearTimeout(playbackTimerRef.current);
-    const playbackId = playbackIdRef.current + 1;
-    playbackIdRef.current = playbackId;
-    activePlaybackRef.current = { result, history, turnCount };
-    setIsAnimating(true);
-
-    let frameIndex = 0;
-    const showNextFrame = () => {
-      if (playbackId !== playbackIdRef.current) return;
-
-      const frame = result.frames[frameIndex];
-      const isLastFrame = frameIndex === result.frames.length - 1;
-      setFxCue(makeFxCue(frame.phase, frameIndex === 0 ? bump : null));
-      setGameState({
-        level: frame.level,
-        status: isLastFrame ? result.status : 'playing',
-        turnCount,
-        history,
-      });
-
-      if (isLastFrame) {
-        playbackTimerRef.current = null;
-        activePlaybackRef.current = null;
-        setIsAnimating(false);
-        return;
-      }
-
-      const delay = animationFrameDelayMs(frame.phase, animationSpeedRef.current);
-      frameIndex += 1;
-      playbackTimerRef.current = window.setTimeout(showNextFrame, delay);
-    };
-
-    showNextFrame();
-  }, [setGameState]);
+  }, [gameState, cancelPlayback]);
 
   useEffect(() => {
-    animationSpeedRef.current = animationSpeed;
-  }, [animationSpeed]);
+    saveAnimationPrefs({ enabled: animationEnabled, speed: animationSpeed });
+  }, [animationEnabled, animationSpeed]);
 
   const handleAnimationToggle = useCallback((enabled: boolean) => {
     setAnimationEnabled(enabled);
     if (!enabled) {
-      finishPlaybackNow();
+      flushPlayback();
       setFxCue(null);
     }
-  }, [finishPlaybackNow]);
+  }, [flushPlayback]);
 
-  const commitTurnResult = useCallback((result: TurnResult, dir: Direction | null) => {
-    const history = [...gameState.history, gameState.level];
-    const turnCount = gameState.turnCount + 1;
-    const hasMovement = result.frames.some(frame => frame.phase === 'movement');
+  const showNow = useCallback((next: GameState) => {
+    logicalRef.current = next;
+    cancelPlayback();
+    show(next, null);
+  }, [cancelPlayback, show]);
 
-    if (animationEnabled && hasMovement) {
-      playFrames(result, history, turnCount, dir ? blockedMoveDirection(gameState.level, result.level, dir) : null);
-      return;
+  const dispatch = useCallback((cmd: PlayCommand): CommandOutcome => {
+    const current = logicalRef.current;
+
+    if (cmd === 'undo') {
+      if (current.history.length === 0) return STOP;
+      const history = current.history.slice(0, -1);
+      showNow({ level: current.history[current.history.length - 1], status: 'playing', turnCount: current.turnCount - 1, history });
+      return { repeat: history.length > 0 };
+    }
+    if (cmd === 'reset') {
+      if (current.history.length === 0) return STOP;
+      showNow({ level: current.history[0], status: 'playing', turnCount: 0, history: [] });
+      return STOP;
+    }
+    if (current.status !== 'playing') return STOP;
+
+    // M: 다음 눈사람으로 영혼 순환. 턴이 흐르지 않는다(녹기·레이저 없음). 목표 위 몸으로 가면 바로 클리어.
+    if (cmd === 'soul') {
+      if (!current.level.soulSwapEnabled) return STOP;
+      const level = cycleSoul(current.level);
+      if (!level) return STOP;
+      const next: GameState = { ...current, level, status: isLevelCleared(level) ? 'cleared' : current.status };
+      logicalRef.current = next;
+      enqueue([{ display: next, cue: null, phase: null }]);
+      return STOP;
     }
 
-    // 대기 턴처럼 움직임이 없는 턴도 녹기·크기 변화 연출은 보인다.
-    // 막힌 입력(프레임 없음)은 그 방향으로 툭 튕긴다.
-    setFxCue(animationEnabled ? makeFxCue('turn-end', dir ? blockedMoveDirection(gameState.level, result.level, dir) : null) : null);
-    setGameState({ level: result.level, status: result.status, turnCount, history });
-  }, [animationEnabled, gameState, playFrames, setGameState]);
-
-  const handleMove = useCallback((dir: Direction) => {
-    if (gameState.status !== 'playing' || isAnimating) return;
-    const result = executeTurn(gameState.level, dir);
-    if (soulChangedBody(gameState.level, result.level)) ignoreKeyRepeatRef.current = true;
-    commitTurnResult(result, dir);
-  }, [commitTurnResult, gameState.level, gameState.status, isAnimating]);
-
-  const handleSkip = useCallback(() => {
-    if (gameState.status !== 'playing' || isAnimating) return;
-    const result = executeSkipTurn(gameState.level);
-    if (soulChangedBody(gameState.level, result.level)) ignoreKeyRepeatRef.current = true;
-    commitTurnResult(result, null);
-  }, [commitTurnResult, gameState.level, gameState.status, isAnimating]);
-
-  const handleUndo = useCallback(() => {
-    if (isAnimating || gameState.history.length === 0) return;
-    const newHistory = [...gameState.history];
-    const prevLevel = newHistory.pop()!;
-    setFxCue(null);
-    setGameState({
-      level: prevLevel,
-      status: 'playing',
-      turnCount: gameState.turnCount - 1,
-      history: newHistory,
-    });
-  }, [gameState, isAnimating, setGameState]);
-
-  const handleReset = useCallback(() => {
-    if (isAnimating || gameState.history.length === 0) return;
-    setFxCue(null);
-    setGameState({
-      level: gameState.history[0],
-      status: 'playing',
-      turnCount: 0,
-      history: [],
-    });
-  }, [gameState, isAnimating, setGameState]);
-
-  // M key: cycle the soul to the next snowman. A free action — does not advance the
-  // turn (no melting/laser). To clear via a possessed snowman on the goal, end a turn.
-  const handleSoulCycle = useCallback(() => {
-    if (gameState.status !== 'playing' || isAnimating) return;
-    if (!gameState.level.soulSwapEnabled) return;
-    const newLevel = cycleSoul(gameState.level);
-    if (!newLevel) return;
-    // Soul cycle is a free action (no turn), but if the soul lands on the goal
-    // the level should clear immediately.
-    const status = isLevelCleared(newLevel) ? 'cleared' : gameState.status;
-    setFxCue(null);
-    setGameState({ ...gameState, level: newLevel, status });
-  }, [gameState, isAnimating, setGameState]);
-
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === ' ') e.preventDefault();
-      if (!e.repeat) ignoreKeyRepeatRef.current = false;
-      else if (ignoreKeyRepeatRef.current) return;
-      switch (e.key) {
-        case 'ArrowUp': case 'w': case 'W': handleMove('up'); break;
-        case 'ArrowDown': case 's': case 'S': handleMove('down'); break;
-        case 'ArrowLeft': case 'a': case 'A': handleMove('left'); break;
-        case 'ArrowRight': case 'd': case 'D': handleMove('right'); break;
-        case ' ': handleSkip(); break;
-        case 'z': case 'Z': handleUndo(); break;
-        case 'r': case 'R': handleReset(); break;
-        case 'm': case 'M': handleSoulCycle(); break;
-      }
+    const result = cmd === 'wait' ? executeSkipTurn(current.level) : executeTurn(current.level, cmd);
+    const next: GameState = {
+      level: result.level,
+      status: result.status,
+      turnCount: current.turnCount + 1,
+      history: [...current.history, current.level],
     };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [handleMove, handleSkip, handleUndo, handleReset, handleSoulCycle]);
+    logicalRef.current = next;
+    const bump: Direction | null = cmd === 'wait' ? null : blockedMoveDirection(current.level, result.level, cmd);
+    const hasMovement = result.frames.some((frame) => frame.phase === 'movement');
+    if (animationEnabled && hasMovement) {
+      const last = result.frames.length - 1;
+      enqueue(result.frames.map((frame, index): PlaybackStep<GameState> => ({
+        display: { level: frame.level, status: index === last ? next.status : 'playing', turnCount: next.turnCount, history: next.history },
+        cue: makeFxCue(frame.phase, index === 0 ? bump : null),
+        phase: frame.phase,
+      })));
+    } else {
+      // 대기 턴처럼 움직임이 없는 턴도 녹기·크기 변화 연출은 보인다. 막힌 입력(프레임 없음)은 그 방향으로 툭 튕긴다.
+      enqueue([{ display: next, cue: animationEnabled ? makeFxCue('turn-end', bump) : null, phase: null }]);
+    }
+    const blocked = cmd !== 'wait' && result.frames.length === 0;
+    return { repeat: !blocked && next.status === 'playing' && !soulChangedBody(current.level, result.level) };
+  }, [animationEnabled, enqueue, showNow]);
 
-  const disabled = gameState.status !== 'playing' || isAnimating;
+  const soulEnabled = !!gameState.level.soulSwapEnabled;
+  const input = useHeldInput({
+    enabled: true,
+    dispatch,
+    pending: playback.pending,
+    repeatGapMs: () => (animationEnabled ? 0 : NO_ANIMATION_REPEAT_MS),
+    mapKey: (event) => playKeyCommand(event, soulEnabled),
+  });
+
+  const playing = gameState.status === 'playing';
+  const canUndo = gameState.history.length > 0 || playback.busy;
+
+  // 화면 버튼: 누르고 있으면 키처럼 계속 간다.
+  const holdButton = (cmd: PlayCommand) => ({
+    onPointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => {
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      input.press(cmd, `pointer:${cmd}`);
+    },
+    onPointerUp: () => input.release(`pointer:${cmd}`),
+    onPointerCancel: () => input.release(`pointer:${cmd}`),
+    onLostPointerCapture: () => input.release(`pointer:${cmd}`),
+    // 키보드로 버튼을 누른 경우(Enter — 포인터 없이 생기는 click 은 detail 이 0)
+    onClick: (event: ReactMouseEvent<HTMLButtonElement>) => { if (event.detail === 0) dispatch(cmd); },
+  });
 
   const handleTouchStart = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.pointerType !== 'touch' || disabled) return;
+    if (event.pointerType !== 'touch' || !playing) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     touchStartRef.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, at: event.timeStamp };
-  }, [disabled]);
+  }, [playing]);
 
   const handleTouchEnd = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const start = touchStartRef.current;
@@ -232,7 +171,7 @@ export default function Simulator({ gameState, setGameState, onBack, backLabel =
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
     if (Math.max(Math.abs(dx), Math.abs(dy)) >= 28) {
-      handleMove(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
+      dispatch(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
       lastTapRef.current = null;
       return;
     }
@@ -243,11 +182,11 @@ export default function Simulator({ gameState, setGameState, onBack, backLabel =
       && Math.hypot(event.clientX - previousTap.x, event.clientY - previousTap.y) <= 32;
     if (isDoubleTap) {
       lastTapRef.current = null;
-      handleSkip();
+      dispatch('wait');
     } else {
       lastTapRef.current = { x: event.clientX, y: event.clientY, at: event.timeStamp };
     }
-  }, [handleMove, handleSkip]);
+  }, [dispatch]);
 
   const cancelTouch = useCallback(() => { touchStartRef.current = null; }, []);
 
@@ -283,13 +222,13 @@ export default function Simulator({ gameState, setGameState, onBack, backLabel =
               <output>{animationSpeed.toFixed(2).replace(/\.00$/, '')}배</output>
             </label>
           )}
-          <button onClick={handleSkip} disabled={disabled}>
+          <button {...holdButton('wait')} disabled={!playing}>
             대기 (Space)
           </button>
-          <button onClick={handleUndo} disabled={isAnimating || gameState.history.length === 0}>
+          <button {...holdButton('undo')} disabled={!canUndo}>
             되돌리기 (Z)
           </button>
-          <button onClick={handleReset} disabled={isAnimating || gameState.history.length === 0}>
+          <button onClick={() => dispatch('reset')} disabled={!canUndo}>
             초기화 (R)
           </button>
         </div>
@@ -308,28 +247,28 @@ export default function Simulator({ gameState, setGameState, onBack, backLabel =
           <Grid
             level={gameState.level}
             highlightPlayer
-            animateObjects={isAnimating && animationEnabled}
-            animationDurationMs={animationMovementDurationMs(animationSpeed)}
+            animateObjects={playback.busy && animationEnabled}
+            animationDurationMs={playback.durationMs}
             fxCue={fxCue}
             fxEnabled={animationEnabled}
           />
         </div>
 
         <div className="sim-touch-pad">
-          <p className="sim-swipe-hint">스와이프하여 이동 · 두 번 탭하여 대기</p>
+          <p className="sim-swipe-hint">스와이프하여 이동 · 두 번 탭하여 대기 · 버튼은 누르고 있으면 계속 갑니다</p>
           <div className="dpad">
-            <button className="dpad-btn dpad-up" onClick={() => handleMove('up')} disabled={disabled} aria-label="위">▲</button>
-            <button className="dpad-btn dpad-left" onClick={() => handleMove('left')} disabled={disabled} aria-label="왼쪽">◀</button>
-            <button className="dpad-btn dpad-center" onClick={handleSkip} disabled={disabled} aria-label="대기">⏸</button>
-            <button className="dpad-btn dpad-right" onClick={() => handleMove('right')} disabled={disabled} aria-label="오른쪽">▶</button>
-            <button className="dpad-btn dpad-down" onClick={() => handleMove('down')} disabled={disabled} aria-label="아래">▼</button>
+            <button className="dpad-btn dpad-up" {...holdButton('up')} disabled={!playing} aria-label="위">▲</button>
+            <button className="dpad-btn dpad-left" {...holdButton('left')} disabled={!playing} aria-label="왼쪽">◀</button>
+            <button className="dpad-btn dpad-center" {...holdButton('wait')} disabled={!playing} aria-label="대기">⏸</button>
+            <button className="dpad-btn dpad-right" {...holdButton('right')} disabled={!playing} aria-label="오른쪽">▶</button>
+            <button className="dpad-btn dpad-down" {...holdButton('down')} disabled={!playing} aria-label="아래">▼</button>
           </div>
           <div className="dpad-aux">
             {gameState.level.soulSwapEnabled && (
-              <button onClick={handleSoulCycle} disabled={disabled}>🌀 영혼이동 (M)</button>
+              <button onClick={() => dispatch('soul')} disabled={!playing}>🌀 영혼이동 (M)</button>
             )}
-            <button onClick={handleUndo} disabled={isAnimating || gameState.history.length === 0}>↩ 되돌리기</button>
-            <button onClick={handleReset} disabled={isAnimating || gameState.history.length === 0}>⟳ 초기화</button>
+            <button {...holdButton('undo')} disabled={!canUndo}>↩ 되돌리기</button>
+            <button onClick={() => dispatch('reset')} disabled={!canUndo}>⟳ 초기화</button>
           </div>
         </div>
       </div>
@@ -339,8 +278,8 @@ export default function Simulator({ gameState, setGameState, onBack, backLabel =
           <div className="overlay-content">
             <h2>클리어!</h2>
             <p>턴 수: {gameState.turnCount}</p>
-            <button onClick={handleUndo}>되돌리기</button>
-            <button onClick={handleReset}>다시 시작</button>
+            <button onClick={() => dispatch('undo')}>되돌리기</button>
+            <button onClick={() => dispatch('reset')}>다시 시작</button>
           </div>
         </div>
       )}
@@ -349,8 +288,8 @@ export default function Simulator({ gameState, setGameState, onBack, backLabel =
         <div className="overlay gameover">
           <div className="overlay-content">
             <h2>게임 오버</h2>
-            <button onClick={handleUndo}>되돌리기</button>
-            <button onClick={handleReset}>다시 시작</button>
+            <button onClick={() => dispatch('undo')}>되돌리기</button>
+            <button onClick={() => dispatch('reset')}>다시 시작</button>
           </div>
         </div>
       )}
