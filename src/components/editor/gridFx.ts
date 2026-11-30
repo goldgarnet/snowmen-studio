@@ -171,7 +171,7 @@ export function runGridFx(ctx: FxContext): void {
     if (now - recent.at > d * 3 + 120) continue;
     const before = previous.get(id);
     if (!before || before.row !== info.row || before.col !== info.col) continue;
-    if (info.type !== 'snowball' && info.type !== 'snowman') continue;
+    if (info.type !== 'snowball') continue;
     const aheadRow = info.row + recent.dr;
     const aheadCol = info.col + recent.dc;
     if (!cellBlocked(level, aheadRow, aheadCol, yellowSolid, redSolid)) continue;
@@ -189,8 +189,8 @@ export function runGridFx(ctx: FxContext): void {
     const hitId = (aheadRow >= 0 && aheadCol >= 0 && aheadRow < level.height && aheadCol < level.width)
       ? level.objects[aheadRow][aheadCol]?.motionId : undefined;
     const hitType = hitId ? level.objects[aheadRow][aheadCol]?.type : undefined;
-    // 벽·나무는 흔들지 않는다(2026-11-30 사용자 피드백) — 맞은 공·상자만 작게 밀린다.
-    const hit = hitId && hitType !== 'wall' && hitType !== 'tree' ? findElement(stack, hitId) : null;
+    // 맞은 눈덩이만 작게 밀린다 — 벽·나무·상자·눈사람은 흔들지 않는다(2026-11-30 사용자 피드백).
+    const hit = hitId && hitType === 'snowball' ? findElement(stack, hitId) : null;
     if (hit) {
       const push = Math.max(2, cellSize * 0.06);
       hit.animate([
