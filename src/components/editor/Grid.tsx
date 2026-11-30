@@ -134,7 +134,9 @@ const GridCell = memo(function GridCell({
       {tile.isYellowButton && <YellowButtonOverlay size={cellSize} mass={obj ? null : buttonMass(tile)} />}
       {tile.isRedButton && <RedButtonOverlay size={cellSize} mass={obj ? null : buttonMass(tile)} />}
       {/* 눈꽃은 버튼 위 레이어 — 버튼 그림에 가려지지 않게 (2026-11-30) */}
-      {tile.isFlake && !obj && <FlakeOverlay size={cellSize} />}
+      {tile.isFlake && !obj && (
+        <FlakeOverlay size={cellSize} onButton={!!(tile.isKeyTile || tile.isYellowButton || tile.isRedButton)} />
+      )}
       {tile.isYellowWall && <ColorWallOverlay size={cellSize} solid={yellowSolid} palette={YELLOW_WALL} />}
       {tile.isRedWall && <ColorWallOverlay size={cellSize} solid={redSolid} palette={RED_WALL} />}
       {tile.isHole && <HoleOverlay size={cellSize} />}
@@ -752,7 +754,31 @@ function GoalOverlay({ size, locked, gradientId }: { size: number; locked?: bool
   );
 }
 
-function FlakeOverlay({ size }: { size: number }) {
+function FlakeOverlay({ size, onButton = false }: { size: number; onButton?: boolean }) {
+  if (onButton) {
+    // 버튼 위 눈꽃 (2026-11-30 "버튼 위 눈꽃이 잘 안 보여"): 버튼 그림보다 크게(팔 끝이 버튼 밖 바닥까지),
+    // 흰 테두리를 깐 진한 파랑으로 그리고, 가운데는 비워 요구 질량 숫자를 가리지 않는다.
+    const arms = (
+      <>
+        {[0, 60, 120, 180, 240, 300].map(angle => (
+          <g key={angle} transform={`rotate(${angle})`}>
+            <line x1="0" y1="-8" x2="0" y2="-17" />
+            <line x1="0" y1="-13" x2="-3.6" y2="-16.6" />
+            <line x1="0" y1="-13" x2="3.6" y2="-16.6" />
+          </g>
+        ))}
+      </>
+    );
+    return (
+      <svg className="tile-overlay flake-overlay flake-on-button" width={size} height={size} viewBox="0 0 40 40">
+        <title>눈꽃</title>
+        <g transform="translate(20,20)" strokeLinecap="round" fill="none">
+          <g stroke="#ffffff" strokeWidth="4">{arms}</g>
+          <g stroke="#1f63b8" strokeWidth="2">{arms}</g>
+        </g>
+      </svg>
+    );
+  }
   return (
     <svg className="tile-overlay flake-overlay" width={size} height={size} viewBox="0 0 40 40">
       <g transform="translate(20,20)" stroke="#4a90d9" strokeWidth="1.2" strokeLinecap="round" fill="none" opacity="0.7">

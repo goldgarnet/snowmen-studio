@@ -166,6 +166,9 @@
   animation: flake-shimmer 3s ease-in-out infinite;
 }
 
+/* 버튼 위 눈꽃은 깜빡이며 흐려지지 않게 — 늘 또렷하게. */
+.flake-overlay.flake-on-button { animation: none; opacity: 1; }
+
 @keyframes flake-shimmer {
   0%, 100% { opacity: 0.6; }
   50% { opacity: 1; }
