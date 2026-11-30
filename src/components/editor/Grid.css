@@ -310,4 +310,19 @@
 .grid-fx-cooling {
   position: absolute;
   pointer-events: none;
+  overflow: hidden;
+}
+/* 가운데서 퍼지는 찬 칸 원 — 지름은 칸 대각선(√2 ≈ 142%). */
+.grid-fx-cooling-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 142%;
+  height: 142%;
+  border-radius: 50%;
+}
+.grid-fx-flake {
+  position: absolute;
+  pointer-events: none;
+  overflow: visible;
 }

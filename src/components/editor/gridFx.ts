@@ -228,7 +228,8 @@ export function runGridFx(ctx: FxContext): void {
     ], { duration: d * 2.4, easing: 'ease-out' });
   }
 
-  // ── 따뜻한 칸이 식음: 녹거나 부서지는 것과 같은 시간 동안 따뜻한 배경이 걷힌다.
+  // ── 따뜻한 칸이 식음: 녹거나 부서지는 것과 같은 시간 동안 칸 가운데서 찬 칸이 원형으로 퍼진다.
+  const gridCells = stack.querySelectorAll<HTMLElement>('.grid > .grid-cell');
   for (const [cellKey, warm] of warmCells) {
     const [row, col] = cellKey.split(',').map(Number);
     const tile = level.tiles[row]?.[col];
@@ -240,10 +241,19 @@ export function runGridFx(ctx: FxContext): void {
     cover.style.width = `${cellSize}px`;
     cover.style.height = `${cellSize}px`;
     cover.style.background = warm.background;
+    const cold = document.createElement('div');
+    cold.className = 'grid-fx-cooling-ring';
+    const cell = gridCells[row * level.width + col];
+    cold.style.background = cell ? getComputedStyle(cell).backgroundColor : '#d0e8f8';
+    cover.appendChild(cold);
     layer.appendChild(cover);
-    cover.animate([{ opacity: 1 }, { opacity: 1, offset: 0.15 }, { opacity: 0 }], {
-      duration: d * (cue.phase === 'turn-end' ? 3.2 : 2.2), easing: 'ease-in', fill: 'forwards',
-    }).onfinish = () => cover.remove();
+    const coolMs = d * (cue.phase === 'turn-end' ? 3.2 : 2.2);
+    // 원의 지름 = 칸 대각선 — 다 퍼지면 네 귀퉁이까지 덮는다.
+    cold.animate([
+      { transform: 'translate(-50%, -50%) scale(0)' },
+      { transform: 'translate(-50%, -50%) scale(1)' },
+    ], { duration: coolMs, easing: 'cubic-bezier(0.35, 0, 0.6, 1)', fill: 'forwards' })
+      .onfinish = () => cover.remove();
   }
 
   // ── 3·5. 사라진 물체: 구멍에 빠짐 · 녹아 사라짐 · 부서짐 · 쪼개짐.
@@ -304,17 +314,14 @@ export function runGridFx(ctx: FxContext): void {
       continue;
     }
 
-    // 부서짐(벽에 눌림·레이저 등): 미는 방향의 벽 쪽으로 납작하게 눌리며 사라진다.
+    // 부서짐(벽에 눌림·레이저 등): 눈이 톡 부풀었다 터지며 눈송이가 사방으로 튄다.
     const ghost = makeGhost(layer, cached, cellSize);
-    const push = cue.bump ? DIR_DELTA[cue.bump] : null;
-    const flat = !push ? 'scale(0.4)' : push.dc !== 0 ? 'scale(0.15, 1.15)' : 'scale(1.15, 0.15)';
-    const half = !push ? 'scale(0.8)' : push.dc !== 0 ? 'scale(0.6, 1.08)' : 'scale(1.08, 0.6)';
-    const origin = push ? `${50 + push.dc * 45}% ${50 + push.dr * 45}%` : '50% 50%';
     ghost.animate([
-      { transform: 'scale(1, 1)', opacity: 1, transformOrigin: origin },
-      { transform: half, opacity: 1, transformOrigin: origin, offset: 0.4 },
-      { transform: flat, opacity: 0, transformOrigin: origin },
-    ], { duration: d * 2, easing: 'ease-in' }).onfinish = () => ghost.remove();
+      { transform: 'scale(1)', opacity: 1 },
+      { transform: 'scale(1.15)', opacity: 1, offset: 0.35 },
+      { transform: 'scale(1.35)', opacity: 0 },
+    ], { duration: d * 1.3, easing: 'ease-out' }).onfinish = () => ghost.remove();
+    burstFlakes(layer, cached, cellSize, d);
   }
 
   // ── 3·5. 새로 생긴 물체: 쪼개진 반쪽은 가운데 칸에서 미끄러져 나오고, 새 눈사람은
@@ -377,4 +384,36 @@ function makeGhost(layer: HTMLElement, cached: CachedObject, cellSize: number): 
   ghost.style.pointerEvents = 'none';
   layer.appendChild(ghost);
   return ghost;
+}
+
+// 터지는 눈에서 튀는 눈송이 — 육각 결정(Grid 의 눈꽃 표식과 같은 결) 여섯 개.
+function burstFlakes(layer: HTMLElement, cached: CachedObject, cellSize: number, d: number): void {
+  const cx = cached.left + cellSize / 2;
+  const cy = cached.top + cellSize / 2;
+  const count = 6;
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * Math.PI * 2 - Math.PI / 2 + (i % 2 ? 0.25 : -0.15);
+    const dist = cellSize * (i % 2 ? 0.62 : 0.5);
+    const size = Math.max(8, cellSize * (i % 2 ? 0.24 : 0.3));
+    const flake = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    flake.setAttribute('viewBox', '-10 -10 20 20');
+    flake.setAttribute('width', String(size));
+    flake.setAttribute('height', String(size));
+    flake.setAttribute('class', 'grid-fx-flake');
+    flake.style.left = `${cx - size / 2}px`;
+    flake.style.top = `${cy - size / 2}px`;
+    flake.innerHTML = '<g stroke="#6fa6dc" stroke-width="1.6" stroke-linecap="round" fill="none">'
+      + [0, 60, 120].map((r) => `<g transform="rotate(${r})"><line x1="0" y1="-8" x2="0" y2="8"/>`
+        + '<polyline points="-2.6,-6.2 0,-4 2.6,-6.2"/><polyline points="-2.6,6.2 0,4 2.6,6.2"/></g>').join('')
+      + '</g>';
+    layer.appendChild(flake);
+    const dx = Math.cos(angle) * dist;
+    const dy = Math.sin(angle) * dist;
+    const spin = (i % 2 ? 1 : -1) * 120;
+    flake.animate([
+      { transform: 'translate(0, 0) scale(0.3) rotate(0deg)', opacity: 0 },
+      { transform: `translate(${dx * 0.45}px, ${dy * 0.45}px) scale(1) rotate(${spin * 0.4}deg)`, opacity: 1, offset: 0.25 },
+      { transform: `translate(${dx}px, ${dy + cellSize * 0.12}px) scale(0.85) rotate(${spin}deg)`, opacity: 0 },
+    ], { duration: d * 3, easing: 'cubic-bezier(0.15, 0.7, 0.35, 1)' }).onfinish = () => flake.remove();
+  }
 }
