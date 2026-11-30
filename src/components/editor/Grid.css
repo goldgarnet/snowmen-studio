@@ -277,6 +277,16 @@
 .button-mass-badge.red.pressed polygon { fill: #c93a2f; }
 .button-mass-badge.red.pressed text { fill: #fff; }
 
+/* 물체 밑에 깔린 눈꽃 — 칸 왼쪽 아래 (질량 배지는 오른쪽 위라 겹치지 않는다). */
+.flake-under-badge {
+  position: absolute;
+  left: 1px;
+  bottom: 1px;
+  z-index: 4;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.25));
+}
+
 /* Editor: a cell that breaks a same-cell rule (tileRules.ts). */
 .cell-warning-overlay {
   position: absolute;

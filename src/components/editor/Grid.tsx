@@ -126,7 +126,6 @@ const GridCell = memo(function GridCell({
       style={{ width: cellSize, height: cellSize, position: 'relative' }}
     >
       {!tile.isVoid && tile.isGoal && <GoalOverlay size={cellSize} locked={!goalActive} gradientId={goalGradientId} />}
-      {tile.isFlake && !obj && <FlakeOverlay size={cellSize} />}
       {(tile.isRowArch || tile.isColumnArch) && (
         <TunnelOverlay size={cellSize} isRow={tile.isRowArch} />
       )}
@@ -134,6 +133,8 @@ const GridCell = memo(function GridCell({
       {tile.isKeyTile && <GreenButtonOverlay size={cellSize} mass={obj ? null : buttonMass(tile)} />}
       {tile.isYellowButton && <YellowButtonOverlay size={cellSize} mass={obj ? null : buttonMass(tile)} />}
       {tile.isRedButton && <RedButtonOverlay size={cellSize} mass={obj ? null : buttonMass(tile)} />}
+      {/* 눈꽃은 버튼 위 레이어 — 버튼 그림에 가려지지 않게 (2026-11-30) */}
+      {tile.isFlake && !obj && <FlakeOverlay size={cellSize} />}
       {tile.isYellowWall && <ColorWallOverlay size={cellSize} solid={yellowSolid} palette={YELLOW_WALL} />}
       {tile.isRedWall && <ColorWallOverlay size={cellSize} solid={redSolid} palette={RED_WALL} />}
       {tile.isHole && <HoleOverlay size={cellSize} />}
@@ -156,6 +157,8 @@ const GridCell = memo(function GridCell({
           pressed={isPressedBy(tile, obj)}
         />
       )}
+      {/* 물체(상자·레이저·나무·벽 등) 밑에 깔린 눈꽃 — 칸 왼쪽 아래 작은 표식 (2026-11-30) */}
+      {!tile.isVoid && obj && tile.isFlake && cellSize >= 14 && <FlakeUnderBadge size={cellSize} />}
       {isWarned && <div className="cell-warning-overlay" />}
       {isSelected && <div className="cell-selection-overlay" />}
     </div>
@@ -714,6 +717,28 @@ function FlakeOverlay({ size }: { size: number }) {
           </g>
         ))}
         <circle cx="0" cy="0" r="1.5" fill="#4a90d9" stroke="none" />
+      </g>
+    </svg>
+  );
+}
+
+// 물체가 눈꽃 칸 위에 서 있을 때: 눈꽃 그림은 물체에 가려지므로 모서리 배지로 알린다.
+function FlakeUnderBadge({ size }: { size: number }) {
+  const d = Math.max(12, Math.round(size * 0.32));
+  return (
+    <svg className="flake-under-badge" width={d} height={d} viewBox="0 0 40 40">
+      <title>이 물체 밑에 눈꽃이 있음</title>
+      <circle cx="20" cy="20" r="18" fill="rgba(255,255,255,0.92)" stroke="#4a90d9" strokeWidth="2.5" />
+      <g transform="translate(20,20)" stroke="#2f74c0" strokeWidth="2.6" strokeLinecap="round" fill="none">
+        {[0, 60, 120].map(angle => (
+          <g key={angle} transform={`rotate(${angle})`}>
+            <line x1="0" y1="-11" x2="0" y2="11" />
+            <line x1="0" y1="-7" x2="-3.5" y2="-10.5" />
+            <line x1="0" y1="-7" x2="3.5" y2="-10.5" />
+            <line x1="0" y1="7" x2="-3.5" y2="10.5" />
+            <line x1="0" y1="7" x2="3.5" y2="10.5" />
+          </g>
+        ))}
       </g>
     </svg>
   );
