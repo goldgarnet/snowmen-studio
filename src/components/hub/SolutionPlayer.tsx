@@ -9,6 +9,8 @@ import {
   SolutionMove,
 } from '../../utils/solution';
 import Grid from '../editor/Grid';
+import { blockedMoveDirection, makeFxCue, type GridFxCue } from '../editor/gridFx';
+import type { Direction } from '../../types';
 import type { Level } from '../../types';
 import type { TurnFrame } from '../../engine/turn';
 import {
@@ -63,6 +65,7 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
   const [animationEnabled, setAnimationEnabled] = useState(false);
   const [animationSpeed, setAnimationSpeed] = useState(DEFAULT_ANIMATION_SPEED);
   const [frameLevel, setFrameLevel] = useState<Level | null>(null); // 재생 중인 프레임 판
+  const [fxCue, setFxCue] = useState<GridFxCue | null>(null); // 사건 연출 신호(gridFx.ts)
   const animationSpeedRef = useRef(animationSpeed);
   const playbackTimerRef = useRef<number | null>(null);
   const playbackIdRef = useRef(0);
@@ -79,6 +82,7 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
       playbackTimerRef.current = null;
     }
     setFrameLevel(null);
+    setFxCue(null);
   }, []);
 
   useEffect(() => () => {
@@ -86,7 +90,7 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
     if (playbackTimerRef.current !== null) window.clearTimeout(playbackTimerRef.current);
   }, []);
 
-  const playFrames = useCallback((frames: TurnFrame[]) => {
+  const playFrames = useCallback((frames: TurnFrame[], bump: Direction | null) => {
     if (playbackTimerRef.current !== null) window.clearTimeout(playbackTimerRef.current);
     const playbackId = playbackIdRef.current + 1;
     playbackIdRef.current = playbackId;
@@ -95,6 +99,7 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
     const showNextFrame = () => {
       if (playbackId !== playbackIdRef.current) return;
       const frame = frames[frameIndex];
+      setFxCue(makeFxCue(frame.phase, frameIndex === 0 ? bump : null));
       if (frameIndex === frames.length - 1) {
         // 마지막 프레임은 다음 스텝의 판과 같다 — 덮어쓰기를 걷어 그 판을 그대로 보인다.
         playbackTimerRef.current = null;
@@ -116,8 +121,14 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
     const next = step + 1;
     if (animationEnabled) {
       const frames = advanceSolutionState(timeline[step], moves[step], true).frames ?? [];
-      if (frames.some((frame) => frame.phase === 'movement')) playFrames(frames);
-      else stopPlayback();
+      if (frames.some((frame) => frame.phase === 'movement')) {
+        playFrames(frames, blockedMoveDirection(timeline[step].level, timeline[next].level, moves[step]));
+      } else {
+        // 대기 턴처럼 움직임이 없는 턴도 녹기·크기 변화 연출은 보인다.
+        stopPlayback();
+        // 막힌 입력(프레임 없음)은 그 방향으로 툭 튕긴다.
+        if (moves[step] !== 'soul') setFxCue(makeFxCue('turn-end', blockedMoveDirection(timeline[step].level, timeline[next].level, moves[step])));
+      }
     }
     setStep(next);
     if (next >= total) setAuto(false);
@@ -236,6 +247,8 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
               highlightPlayer
               animateObjects={isAnimating}
               animationDurationMs={animationMovementDurationMs(animationSpeed)}
+              fxCue={fxCue}
+              fxEnabled={animationEnabled}
             />
           </div>
         </div>

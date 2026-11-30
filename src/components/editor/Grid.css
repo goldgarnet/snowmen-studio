@@ -297,3 +297,19 @@
   pointer-events: none;
   z-index: 5;
 }
+
+/* 사건 연출 층(gridFx.ts) — 사라지는 물체의 잔상과 눈가루. 판 위, 클릭은 통과. */
+.grid-fx-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 30;
+  overflow: visible;
+}
+.grid-fx-layer > .object { display: flex; align-items: center; justify-content: center; }
+.grid-fx-puff {
+  position: absolute;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(120, 140, 170, 0.35);
+}

@@ -11,6 +11,7 @@ import {
 } from '../../utils/animation';
 import { soulChangedBody } from '../../utils/level';
 import Grid from './Grid';
+import { blockedMoveDirection, makeFxCue, type GridFxCue } from './gridFx';
 import './Simulator.css';
 
 interface SimulatorProps {
@@ -39,6 +40,7 @@ export default function Simulator({ gameState, setGameState, onBack, backLabel =
   const [animationEnabled, setAnimationEnabled] = useState(false);
   const [animationSpeed, setAnimationSpeed] = useState(DEFAULT_ANIMATION_SPEED);
   const [isAnimating, setIsAnimating] = useState(false);
+  const [fxCue, setFxCue] = useState<GridFxCue | null>(null);
   const animationSpeedRef = useRef(animationSpeed);
   const playbackTimerRef = useRef<number | null>(null);
   const playbackIdRef = useRef(0);
@@ -77,7 +79,7 @@ export default function Simulator({ gameState, setGameState, onBack, backLabel =
     setIsAnimating(false);
   }, [setGameState]);
 
-  const playFrames = useCallback((result: TurnResult, history: GameState['history'], turnCount: number) => {
+  const playFrames = useCallback((result: TurnResult, history: GameState['history'], turnCount: number, bump: Direction | null) => {
     if (playbackTimerRef.current !== null) window.clearTimeout(playbackTimerRef.current);
     const playbackId = playbackIdRef.current + 1;
     playbackIdRef.current = playbackId;
@@ -90,6 +92,7 @@ export default function Simulator({ gameState, setGameState, onBack, backLabel =
 
       const frame = result.frames[frameIndex];
       const isLastFrame = frameIndex === result.frames.length - 1;
+      setFxCue(makeFxCue(frame.phase, frameIndex === 0 ? bump : null));
       setGameState({
         level: frame.level,
         status: isLastFrame ? result.status : 'playing',
@@ -118,19 +121,25 @@ export default function Simulator({ gameState, setGameState, onBack, backLabel =
 
   const handleAnimationToggle = useCallback((enabled: boolean) => {
     setAnimationEnabled(enabled);
-    if (!enabled) finishPlaybackNow();
+    if (!enabled) {
+      finishPlaybackNow();
+      setFxCue(null);
+    }
   }, [finishPlaybackNow]);
 
-  const commitTurnResult = useCallback((result: TurnResult) => {
+  const commitTurnResult = useCallback((result: TurnResult, dir: Direction | null) => {
     const history = [...gameState.history, gameState.level];
     const turnCount = gameState.turnCount + 1;
     const hasMovement = result.frames.some(frame => frame.phase === 'movement');
 
     if (animationEnabled && hasMovement) {
-      playFrames(result, history, turnCount);
+      playFrames(result, history, turnCount, dir ? blockedMoveDirection(gameState.level, result.level, dir) : null);
       return;
     }
 
+    // 대기 턴처럼 움직임이 없는 턴도 녹기·크기 변화 연출은 보인다.
+    // 막힌 입력(프레임 없음)은 그 방향으로 툭 튕긴다.
+    setFxCue(animationEnabled ? makeFxCue('turn-end', dir ? blockedMoveDirection(gameState.level, result.level, dir) : null) : null);
     setGameState({ level: result.level, status: result.status, turnCount, history });
   }, [animationEnabled, gameState, playFrames, setGameState]);
 
@@ -138,20 +147,21 @@ export default function Simulator({ gameState, setGameState, onBack, backLabel =
     if (gameState.status !== 'playing' || isAnimating) return;
     const result = executeTurn(gameState.level, dir);
     if (soulChangedBody(gameState.level, result.level)) ignoreKeyRepeatRef.current = true;
-    commitTurnResult(result);
+    commitTurnResult(result, dir);
   }, [commitTurnResult, gameState.level, gameState.status, isAnimating]);
 
   const handleSkip = useCallback(() => {
     if (gameState.status !== 'playing' || isAnimating) return;
     const result = executeSkipTurn(gameState.level);
     if (soulChangedBody(gameState.level, result.level)) ignoreKeyRepeatRef.current = true;
-    commitTurnResult(result);
+    commitTurnResult(result, null);
   }, [commitTurnResult, gameState.level, gameState.status, isAnimating]);
 
   const handleUndo = useCallback(() => {
     if (isAnimating || gameState.history.length === 0) return;
     const newHistory = [...gameState.history];
     const prevLevel = newHistory.pop()!;
+    setFxCue(null);
     setGameState({
       level: prevLevel,
       status: 'playing',
@@ -162,6 +172,7 @@ export default function Simulator({ gameState, setGameState, onBack, backLabel =
 
   const handleReset = useCallback(() => {
     if (isAnimating || gameState.history.length === 0) return;
+    setFxCue(null);
     setGameState({
       level: gameState.history[0],
       status: 'playing',
@@ -180,6 +191,7 @@ export default function Simulator({ gameState, setGameState, onBack, backLabel =
     // Soul cycle is a free action (no turn), but if the soul lands on the goal
     // the level should clear immediately.
     const status = isLevelCleared(newLevel) ? 'cleared' : gameState.status;
+    setFxCue(null);
     setGameState({ ...gameState, level: newLevel, status });
   }, [gameState, isAnimating, setGameState]);
 
@@ -298,6 +310,8 @@ export default function Simulator({ gameState, setGameState, onBack, backLabel =
             highlightPlayer
             animateObjects={isAnimating && animationEnabled}
             animationDurationMs={animationMovementDurationMs(animationSpeed)}
+            fxCue={fxCue}
+            fxEnabled={animationEnabled}
           />
         </div>
 

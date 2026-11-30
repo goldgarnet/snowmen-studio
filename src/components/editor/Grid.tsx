@@ -1,6 +1,7 @@
 import { memo, useState, useCallback, useRef, useEffect, useId, useLayoutEffect, type TouchEvent as ReactTouchEvent } from 'react';
 import { BodySkin, GameObject, Level, Tile } from '../../types';
 import { buttonMass, isButtonPressed, isPressedBy, redWallsSolid, yellowWallsSolid } from '../../engine/helpers';
+import { runGridFx, type CachedObject, type GridFxCue, type MotionInfo, type RecentMove } from './gridFx';
 import './Grid.css';
 
 interface GridProps {
@@ -32,6 +33,10 @@ interface GridProps {
   // snapshots, letting the grid interpolate an object instead of jumping cell-to-cell.
   animateObjects?: boolean;
   animationDurationMs?: number;
+  // 사건 연출(충돌·부서짐·크기 변화 …, gridFx.ts). 재생 화면이 프레임마다 새 신호를 넘긴다.
+  fxCue?: GridFxCue | null;
+  // 사건 연출을 쓰는 화면이면 true — 물체 잔상을 미리 기억해 둔다.
+  fxEnabled?: boolean;
 }
 
 interface GridCellProps {
@@ -65,13 +70,8 @@ function shallowEqualRecord(a: object | null, b: object | null): boolean {
   return aKeys.every((key) => aRecord[key] === bRecord[key]);
 }
 
-interface MotionPosition {
-  row: number;
-  col: number;
-}
-
-function collectMotionPositions(level: Level): Map<string, MotionPosition> {
-  const positions = new Map<string, MotionPosition>();
+function collectMotionPositions(level: Level): Map<string, MotionInfo> {
+  const positions = new Map<string, MotionInfo>();
   for (let row = 0; row < level.height; row++) {
     for (let col = 0; col < level.width; col++) {
       const object = level.objects[row][col];
@@ -79,7 +79,7 @@ function collectMotionPositions(level: Level): Map<string, MotionPosition> {
       // Maps loaded before the first engine turn do not yet have a runtime ID. This
       // deterministic fallback matches the ID assigned by turn.ts for that first move.
       const motionId = object.motionId ?? `${object.type}:${row}:${col}`;
-      positions.set(motionId, { row, col });
+      positions.set(motionId, { row, col, type: object.type, size: object.size });
     }
   }
   return positions;
@@ -143,7 +143,7 @@ const GridCell = memo(function GridCell({
       {!tile.isVoid && obj && (
         <div
           className={`object obj-${obj.type} size-${obj.size} ${highlightPlayer && obj.type === 'player' ? 'player-highlight' : ''} ${obj.isMelting ? 'melting' : ''}`}
-          data-motion-id={obj.motionId}
+          data-motion-id={obj.motionId ?? `${obj.type}:${row}:${col}`}
         >
           {renderObject(obj, cellSize, snowmanFilterId)}
         </div>
@@ -187,6 +187,7 @@ const GridCell = memo(function GridCell({
 export default function Grid({
   level, onCellClick, onCellDrag, onCellErase, onEdgeClick, onEdgePaint, onEdgeErase, onBackgroundClick, edgeMode, highlightPlayer,
   thumbnail, selectedCells, previewSelectionCells, warningCells, moveGhost, onGridMouseLeave, animateObjects = false, animationDurationMs = 150,
+  fxCue = null, fxEnabled = false,
 }: GridProps) {
   const interactionRef = useRef({ onCellClick, onCellDrag, onCellErase, onEdgePaint, onEdgeErase });
   useEffect(() => {
@@ -221,6 +222,10 @@ export default function Grid({
   const stackRef = useRef<HTMLDivElement>(null);
   const previousMotionPositionsRef = useRef(collectMotionPositions(level));
   const animationFrameRef = useRef<number | null>(null);
+  const fxLayerRef = useRef<HTMLDivElement>(null);
+  const fxCacheRef = useRef(new Map<string, CachedObject>());
+  const recentMovesRef = useRef(new Map<string, RecentMove>());
+  const lastCueSeqRef = useRef(0);
   const [box, setBox] = useState({ w: 0, h: 0 });
   useEffect(() => {
     if (!wrapperRef.current) return;
@@ -308,52 +313,81 @@ export default function Grid({
     const previousPositions = previousMotionPositionsRef.current;
     previousMotionPositionsRef.current = nextPositions;
 
-    if (!stackRef.current) return;
+    const stack = stackRef.current;
+    if (!stack) return;
+    const cue = fxEnabled && fxCue && fxCue.seq !== lastCueSeqRef.current ? fxCue : null;
+    if (cue) lastCueSeqRef.current = cue.seq;
+    if (!cue) recentMovesRef.current.clear();
 
+    const movedNow = new Map<string, { dr: number; dc: number }>();
     if (!animateObjects) {
       // A playback toggle can turn off while a transform is in flight. Clear the
       // inline FLIP styles so the final logical state is shown at its actual cell.
-      stackRef.current.querySelectorAll<HTMLElement>('[data-motion-id]').forEach((element) => {
+      stack.querySelectorAll<HTMLElement>('[data-motion-id]').forEach((element) => {
         element.style.transition = 'none';
         element.style.transform = '';
       });
-      return;
-    }
+    } else {
+      const movingElements: { element: HTMLElement; x: number; y: number }[] = [];
+      for (const [motionId, next] of nextPositions) {
+        const previous = previousPositions.get(motionId);
+        if (!previous) continue;
+        const deltaRow = previous.row - next.row;
+        const deltaCol = previous.col - next.col;
+        if (Math.abs(deltaRow) + Math.abs(deltaCol) !== 1) continue;
+        movedNow.set(motionId, { dr: -deltaRow, dc: -deltaCol });
 
-    const movingElements: { element: HTMLElement; x: number; y: number }[] = [];
-    for (const [motionId, next] of nextPositions) {
-      const previous = previousPositions.get(motionId);
-      if (!previous) continue;
-      const deltaRow = previous.row - next.row;
-      const deltaCol = previous.col - next.col;
-      if (Math.abs(deltaRow) + Math.abs(deltaCol) !== 1) continue;
-
-      const element = Array.from(stackRef.current.querySelectorAll<HTMLElement>('[data-motion-id]'))
-        .find(candidate => candidate.dataset.motionId === motionId);
-      if (!element) continue;
-      movingElements.push({ element, x: deltaCol * cellSize, y: deltaRow * cellSize });
-    }
-
-    if (movingElements.length === 0) return;
-    for (const { element, x, y } of movingElements) {
-      element.style.transition = 'none';
-      element.style.transform = `translate(${x}px, ${y}px)`;
-    }
-
-    // This layout effect runs before the browser paints. Force one layout read so
-    // the offset position is committed as the transition's starting point; without
-    // it, the next transform can be coalesced into the same paint and the object
-    // appears to jump one tick at a time.
-    void stackRef.current.offsetWidth;
-
-    animationFrameRef.current = window.requestAnimationFrame(() => {
-      for (const { element } of movingElements) {
-        element.style.transition = `transform ${animationDurationMs}ms linear`;
-        element.style.transform = 'translate(0, 0)';
+        const element = Array.from(stack.querySelectorAll<HTMLElement>('[data-motion-id]'))
+          .find(candidate => candidate.dataset.motionId === motionId);
+        if (!element) continue;
+        movingElements.push({ element, x: deltaCol * cellSize, y: deltaRow * cellSize });
       }
-      animationFrameRef.current = null;
-    });
-  }, [animateObjects, animationDurationMs, cellSize, level]);
+
+      if (movingElements.length > 0) {
+        for (const { element, x, y } of movingElements) {
+          element.style.transition = 'none';
+          element.style.transform = `translate(${x}px, ${y}px)`;
+        }
+
+        // This layout effect runs before the browser paints. Force one layout read so
+        // the offset position is committed as the transition's starting point; without
+        // it, the next transform can be coalesced into the same paint and the object
+        // appears to jump one tick at a time.
+        void stack.offsetWidth;
+
+        animationFrameRef.current = window.requestAnimationFrame(() => {
+          for (const { element } of movingElements) {
+            element.style.transition = `transform ${animationDurationMs}ms linear`;
+            element.style.transform = 'translate(0, 0)';
+          }
+          animationFrameRef.current = null;
+        });
+      }
+    }
+
+    if (cue && fxLayerRef.current) {
+      runGridFx({
+        stack, layer: fxLayerRef.current, level, cellSize, durationMs: animationDurationMs, cue,
+        previous: previousPositions, next: nextPositions, movedNow,
+        recentMoves: recentMovesRef.current, cache: fxCacheRef.current,
+      });
+    }
+
+    // 사라질 물체의 잔상을 그리려고, 연출을 쓰는 화면에서는 물체 요소와 칸 위치를 기억해 둔다.
+    const cache = fxCacheRef.current;
+    cache.clear();
+    if (fxEnabled) {
+      const stackRect = stack.getBoundingClientRect();
+      stack.querySelectorAll<HTMLElement>('[data-motion-id]').forEach((element) => {
+        const cell = element.parentElement;
+        const id = element.dataset.motionId;
+        if (!cell || !id) return;
+        const rect = cell.getBoundingClientRect();
+        // 복제본으로 둔다 — React 는 같은 칸의 요소를 다음 물체에 다시 쓰기도 한다.
+        cache.set(id, { element: element.cloneNode(true) as HTMLElement, left: rect.left - stackRect.left, top: rect.top - stackRect.top });
+      });
+    }
+  }, [animateObjects, animationDurationMs, cellSize, level, fxCue, fxEnabled]);
 
   useEffect(() => () => {
     if (animationFrameRef.current !== null) window.cancelAnimationFrame(animationFrameRef.current);
@@ -614,6 +648,7 @@ export default function Grid({
             ))}
           </div>
         )}
+        <div ref={fxLayerRef} className="grid-fx-layer" aria-hidden="true" />
       </div>
     </div>
   );

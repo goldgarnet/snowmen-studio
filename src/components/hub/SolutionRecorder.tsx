@@ -12,6 +12,8 @@ import {
 } from '../../utils/solution';
 import { soulChangedBody } from '../../utils/level';
 import Grid from '../editor/Grid';
+import { blockedMoveDirection, makeFxCue, type GridFxCue } from '../editor/gridFx';
+import type { Direction } from '../../types';
 import {
   ANIMATION_SPEED_STEP,
   DEFAULT_ANIMATION_SPEED,
@@ -84,6 +86,7 @@ export default function SolutionRecorder({
   const [animationEnabled, setAnimationEnabled] = useState(false);
   const [animationSpeed, setAnimationSpeed] = useState(DEFAULT_ANIMATION_SPEED);
   const [isAnimating, setIsAnimating] = useState(false);
+  const [fxCue, setFxCue] = useState<GridFxCue | null>(null);
   const animationSpeedRef = useRef(animationSpeed);
   const playbackTimerRef = useRef<number | null>(null);
   const playbackIdRef = useRef(0);
@@ -123,7 +126,7 @@ export default function SolutionRecorder({
     setIsAnimating(false);
   }, []);
 
-  const playFrames = useCallback((nextState: StepState, frames: NonNullable<StepState['frames']>) => {
+  const playFrames = useCallback((nextState: StepState, frames: NonNullable<StepState['frames']>, bump: Direction | null) => {
     if (playbackTimerRef.current !== null) window.clearTimeout(playbackTimerRef.current);
     const playbackId = playbackIdRef.current + 1;
     playbackIdRef.current = playbackId;
@@ -135,6 +138,7 @@ export default function SolutionRecorder({
       if (playbackId !== playbackIdRef.current) return;
       const frame = frames[frameIndex];
       const isLastFrame = frameIndex === frames.length - 1;
+      setFxCue(makeFxCue(frame.phase, frameIndex === 0 ? bump : null));
       setDisplayState({
         level: frame.level,
         status: isLastFrame ? nextState.status : 'playing',
@@ -162,7 +166,10 @@ export default function SolutionRecorder({
 
   const handleAnimationToggle = useCallback((enabled: boolean) => {
     setAnimationEnabled(enabled);
-    if (!enabled) finishPlaybackNow();
+    if (!enabled) {
+      finishPlaybackNow();
+      setFxCue(null);
+    }
   }, [finishPlaybackNow]);
 
   const push = useCallback((m: SolutionMove) => {
@@ -179,8 +186,11 @@ export default function SolutionRecorder({
 
     const frames = animatedState.frames ?? [];
     if (animationEnabled && frames.some(frame => frame.phase === 'movement')) {
-      playFrames(nextState, frames);
+      playFrames(nextState, frames, blockedMoveDirection(recordedState.level, nextState.level, m));
     } else {
+      // 대기 턴처럼 움직임이 없는 턴도 녹기·크기 변화 연출은 보인다.
+      // 막힌 입력(프레임 없음)은 그 방향으로 툭 튕긴다.
+      setFxCue(animationEnabled && m !== 'soul' ? makeFxCue('turn-end', blockedMoveDirection(recordedState.level, nextState.level, m)) : null);
       setDisplayState(nextState);
     }
   }, [animationEnabled, isAnimating, playFrames, recordedState]);
@@ -189,12 +199,14 @@ export default function SolutionRecorder({
     if (isAnimating || recording.moves.length === 0) return;
     const states = recording.states.slice(0, -1);
     setRecording({ moves: recording.moves.slice(0, -1), states });
+    setFxCue(null);
     setDisplayState(states[states.length - 1] ?? null);
   }, [isAnimating, recording]);
   const reset = useCallback(() => {
     if (isAnimating || recording.moves.length === 0) return;
     const states = recording.states.slice(0, 1);
     setRecording({ moves: [], states });
+    setFxCue(null);
     setDisplayState(states[0] ?? null);
   }, [isAnimating, recording]);
 
@@ -254,6 +266,7 @@ export default function SolutionRecorder({
     touchStartRef.current = null;
     lastTapRef.current = null;
     setRecording(next);
+    setFxCue(null);
     setDisplayState(nextState);
     setError(null);
   };
@@ -381,7 +394,7 @@ export default function SolutionRecorder({
             onPointerDown={handleTouchStart}
             onPointerUp={handleTouchEnd}
             onPointerCancel={cancelTouch}>
-            <Grid level={state.level} highlightPlayer animateObjects={isAnimating && animationEnabled} animationDurationMs={animationMovementDurationMs(animationSpeed)} />
+            <Grid level={state.level} highlightPlayer animateObjects={isAnimating && animationEnabled} animationDurationMs={animationMovementDurationMs(animationSpeed)} fxCue={fxCue} fxEnabled={animationEnabled} />
           </div>
 
           <div className="sim-touch-pad">
