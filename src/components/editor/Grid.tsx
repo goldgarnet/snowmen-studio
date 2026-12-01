@@ -1073,7 +1073,10 @@ function LaserBeamOverlay({ level, cellSize, yellowSolid, redSolid }: {
       let endRow = row;
 
       while (cx >= 0 && cy >= 0 && cx < gw && cy < gh) {
-        if (level.tiles[cy]?.[cx]?.isVoid) break;
+        // The beam flies over removed ground (engine rule). Don't move the end onto a void
+        // cell, so a gap is bridged but a beam running out over trailing void stops at the
+        // last real cell instead of being drawn across empty space.
+        if (level.tiles[cy]?.[cx]?.isVoid) { cx += dx; cy += dy; continue; }
         const hit = level.objects[cy]?.[cx];
         if (hit && LASER_BLOCKERS.has(hit.type)) break;
         // A closed yellow/red wall stops the beam BEFORE its cell, like a real wall.

@@ -90,7 +90,10 @@ export function laserBeamCells(level: Level): Position[] {
       let cr = r + dr;
       let cc = c + dc;
       while (cr >= 0 && cc >= 0 && cr < level.height && cc < level.width) {
-        if (level.tiles[cr][cc].isVoid) break;
+        // Removed ground (void) does not stop the beam: it flies over the gap and keeps
+        // going on the far side (2026-12-02). Nothing can stand on a void cell, so it is
+        // not a beam cell itself.
+        if (level.tiles[cr][cc].isVoid) { cr += dr; cc += dc; continue; }
         const hit = level.objects[cr][cc];
         if (hit && LASER_BLOCKERS.has(hit.type)) break;
         // A closed yellow/red wall blocks the beam BEFORE its cell, like a real wall (so

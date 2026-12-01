@@ -388,7 +388,8 @@ function killBallsOnBeam(level: Level, balls: Ball[]): void {
       let cr = r + dr;
       let cc = c + dc;
       while (cr >= 0 && cc >= 0 && cr < level.height && cc < level.width) {
-        if (level.tiles[cr][cc].isVoid) break;
+        // The beam flies over removed ground (void), same as laserBeamCells().
+        if (level.tiles[cr][cc].isVoid) { cr += dr; cc += dc; continue; }
         const hit = level.objects[cr][cc];
         if (hit) {
           if (BEAM_BLOCKERS.has(hit.type)) break;
