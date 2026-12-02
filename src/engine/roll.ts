@@ -1,6 +1,6 @@
 import { Level, GameObject, Position, Direction, TriangleCorner } from '../types';
 import { isInBounds } from '../utils/level';
-import { getNextPos, canMoveTo, redWallsSolid, yellowWallsSolid } from './helpers';
+import { getNextPos, canMoveTo, redWallsSolid, yellowWallsSolid, isTriangleLegEdge } from './helpers';
 
 // Triangle-mirror reflection — a snowball that has ENTERED a triangle cell turns 90°
 // based on the direction it came in (like a light ray hitting the diagonal mirror).
@@ -384,10 +384,13 @@ function killBallsOnBeam(level: Level, balls: Ball[]): void {
     for (let c = 0; c < level.width; c++) {
       const laser = level.objects[r][c];
       if (laser?.type !== 'laser') continue;
-      const [dr, dc] = BEAM_DIRS[laser.laserDirection ?? 'right'];
+      const dir = laser.laserDirection ?? 'right';
+      const [dr, dc] = BEAM_DIRS[dir];
       let cr = r + dr;
       let cc = c + dc;
       while (cr >= 0 && cc >= 0 && cr < level.height && cc < level.width) {
+        // A solid triangle leg stops the beam like a wall, same as laserBeamCells().
+        if (isTriangleLegEdge(level, { row: cr - dr, col: cc - dc }, dir)) break;
         // The beam flies over removed ground (void), same as laserBeamCells().
         if (level.tiles[cr][cc].isVoid) { cr += dr; cc += dc; continue; }
         const hit = level.objects[cr][cc];

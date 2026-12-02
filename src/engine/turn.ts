@@ -2,7 +2,7 @@ import { Level, Direction, GameStatus, Position } from '../types';
 import { cloneLevel, findPlayer } from '../utils/level';
 import { recalcShadows, clearShadows } from './shadow';
 import { executePush } from './push';
-import { isButtonPressed, closedWallJudge } from './helpers';
+import { isButtonPressed, closedWallJudge, isTriangleLegEdge } from './helpers';
 
 export interface TurnResult {
   level: Level;
@@ -71,8 +71,10 @@ export function isLevelCleared(level: Level): boolean {
 /**
  * Every cell a laser beam currently passes through (the lasers' own cells excluded).
  * The beam melts every snow object it passes (Q-07: it pierces them) and stops at a
- * blocker object, a closed partition (yellow or red wall), or the board edge. It passes
- * through triangle walls. One call is one snapshot: each color's wall state is judged
+ * blocker object, a closed partition (yellow or red wall), a solid triangle leg, or the
+ * board edge. A triangle stops it on its legs exactly as a wall would (2026-12-02): met on
+ * a leg it stops before that cell; entering through an open edge it reaches the cell (and
+ * what is in it) and stops at the opposite leg — so it never passes beyond. One call is one snapshot: each color's wall state is judged
  * once, on the board as it stands when the check starts, and the hits are removed only
  * afterwards (a hit that unpresses a red button closes the walls from the next check on).
  */
@@ -86,10 +88,15 @@ export function laserBeamCells(level: Level): Position[] {
       // A laser trapped inside a closed partition cannot fire out of it — the wall
       // encloses the whole cell, exactly as it blocks a beam coming from outside.
       if (closed(level.tiles[r][c])) continue;
-      const [dr, dc] = DIR_DELTA[obj.laserDirection ?? 'right'];
+      const dir = obj.laserDirection ?? 'right';
+      const [dr, dc] = DIR_DELTA[dir];
       let cr = r + dr;
       let cc = c + dc;
       while (cr >= 0 && cc >= 0 && cr < level.height && cc < level.width) {
+        // A solid triangle leg on the edge being crossed stops the beam like a wall —
+        // whether it belongs to the cell being left (the laser's own cell, or a triangle
+        // the beam came in through an open edge) or to the cell being entered.
+        if (isTriangleLegEdge(level, { row: cr - dr, col: cc - dc }, dir)) break;
         // Removed ground (void) does not stop the beam: it flies over the gap and keeps
         // going on the far side (2026-12-02). Nothing can stand on a void cell, so it is
         // not a beam cell itself.

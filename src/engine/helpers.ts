@@ -10,6 +10,21 @@ const TRI_SOLID: Record<TriangleCorner, Direction[]> = {
   br: ['down', 'right'],
 };
 
+/**
+ * Is the edge crossed when stepping from `from` in `dir` a solid triangle leg — a leg of
+ * the cell being left or of the cell being entered? Used by laser beams (2026-12-02): a
+ * triangle stops a beam on its legs exactly as a wall would, so a beam that meets a leg
+ * stops before that cell, and one that comes in through an open edge reaches the cell
+ * (and what is in it) and stops at the opposite leg. Off-board cells have no legs.
+ */
+export function isTriangleLegEdge(level: Level, from: Position, dir: Direction): boolean {
+  const fromTile = level.tiles[from.row]?.[from.col];
+  if (fromTile?.triangle && TRI_SOLID[fromTile.triangle].includes(dir)) return true;
+  const to = getNextPos(from, dir);
+  const toTile = level.tiles[to.row]?.[to.col];
+  return !!toTile?.triangle && TRI_SOLID[toTile.triangle].includes(getOppositeDirection(dir));
+}
+
 export function getNextPos(pos: Position, dir: Direction): Position {
   const delta = getDirectionDelta(dir);
   return { row: pos.row + delta.row, col: pos.col + delta.col };

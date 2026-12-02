@@ -1,6 +1,6 @@
 import { memo, useState, useCallback, useRef, useEffect, useId, useLayoutEffect, type TouchEvent as ReactTouchEvent } from 'react';
-import { BodySkin, GameObject, Level, Tile } from '../../types';
-import { buttonMass, isButtonPressed, isPressedBy, redWallsSolid, yellowWallsSolid } from '../../engine/helpers';
+import { BodySkin, Direction, GameObject, Level, Tile } from '../../types';
+import { buttonMass, isButtonPressed, isPressedBy, isTriangleLegEdge, redWallsSolid, yellowWallsSolid } from '../../engine/helpers';
 import { runGridFx, type CachedObject, type GridFxCue, type MotionInfo, type RecentMove, type WarmCell } from './gridFx';
 import './Grid.css';
 
@@ -1073,6 +1073,9 @@ function LaserBeamOverlay({ level, cellSize, yellowSolid, redSolid }: {
       let endRow = row;
 
       while (cx >= 0 && cy >= 0 && cx < gw && cy < gh) {
+        // A solid triangle leg stops the beam like a wall (engine rule): before the cell when
+        // it is met on a leg, at the far edge when the beam came in through an open edge.
+        if (isTriangleLegEdge(level, { row: cy - dy, col: cx - dx }, dir as Direction)) break;
         // The beam flies over removed ground (engine rule). Don't move the end onto a void
         // cell, so a gap is bridged but a beam running out over trailing void stops at the
         // last real cell instead of being drawn across empty space.

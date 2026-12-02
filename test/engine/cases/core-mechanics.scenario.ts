@@ -109,23 +109,22 @@ export const scenarios: ScenarioDefinition[] = [
     },
   }),
   defineScenario({
-    name: 'a laser reaches a snowball behind triangle walls of every orientation',
-    width: 7,
-    height: 1,
+    // 2026-12-02: a triangle stops a beam on its legs like a wall, and since its two legs
+    // are perpendicular every straight beam meets one — so nothing behind a triangle is
+    // ever hit, whatever its orientation (before: the beam passed through, 2026-11-08).
+    name: 'a laser never reaches a snowball behind a triangle wall of any orientation',
+    width: 4,
+    height: 5,
     setup: (board) => {
-      board
-        .player(0, 0, 1)
-        .laser(0, 1, 'right')
-        .tile(0, 2, { triangle: 'tl' })
-        .tile(0, 3, { triangle: 'tr' })
-        .tile(0, 4, { triangle: 'bl' })
-        .tile(0, 5, { triangle: 'br' })
-        .snowball(0, 6, 1);
+      board.player(4, 0, 1);
+      (['tl', 'tr', 'bl', 'br'] as const).forEach((corner, row) => {
+        board.laser(row, 0, 'right').tile(row, 2, { triangle: corner }).snowball(row, 3, 1);
+      });
     },
     actions: ['wait'],
     verify: (result) => {
       expectStatus(result, 'playing');
-      expectEmpty(result.level, 0, 6);
+      for (let row = 0; row < 4; row++) expectObject(result.level, row, 3, 'snowball', 1);
     },
   }),
   defineScenario({
