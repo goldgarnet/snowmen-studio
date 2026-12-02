@@ -136,7 +136,14 @@ export function applyTurnZero(level: Level): GameStatus {
     level.soulDiedAt = null;
     soulTransfer(level, diedAt);
   }
-  if (!findPlayer(level)) return 'gameover';
+  const start = findPlayer(level);
+  if (!start) return 'gameover';
+  // A player that starts on a soul footplate has already been standing on it, so the
+  // plate is armed at turn 0 and fires on the first turn spent on it (e.g. the first
+  // wait) — not only after a second one (user report 2026-12-02).
+  level.soulSwapArmedAt = level.tiles[start.row][start.col].isSoulSwap
+    ? { row: start.row, col: start.col }
+    : null;
   return isLevelCleared(level) ? 'cleared' : 'playing';
 }
 
