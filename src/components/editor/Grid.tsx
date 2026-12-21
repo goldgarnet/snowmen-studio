@@ -135,7 +135,7 @@ const GridCell = memo(function GridCell({
         <TunnelOverlay size={cellSize} isRow={tile.isRowArch} />
       )}
       {tile.isSoulSwap && <SoulSwapOverlay size={cellSize} />}
-      {tile.isKeyTile && <GreenButtonOverlay size={cellSize} />}
+      {tile.isKeyTile && <GreenButtonOverlay size={cellSize} mass={obj || tile.isYellowButton ? null : buttonMass(tile)} />}
       {tile.isYellowButton && buttonPalette && <AndButtonOverlay size={cellSize} mass={obj ? null : buttonMass(tile)} palette={buttonPalette} />}
       {tile.isRedButton && buttonPalette && <OrButtonOverlay size={cellSize} mass={obj ? null : buttonMass(tile)} palette={buttonPalette} />}
       {/* 눈꽃은 버튼 위 레이어 — 버튼 그림에 가려지지 않게 (2026-11-30) */}
@@ -154,9 +154,8 @@ const GridCell = memo(function GridCell({
           {renderObject(obj, cellSize, snowmanFilterId)}
         </div>
       )}
-      {/* 버튼 위에 무언가 있으면 요구 질량을 모서리에 — 눌렸으면 칠한다 (2026-11-13).
-          초록 버튼은 가운데가 별이라, 비어 있어도 요구 질량이 2 이상이면 모서리에 적는다. */}
-      {!tile.isVoid && (obj || (tile.isKeyTile && !tile.isYellowButton && buttonMass(tile) > 1))
+      {/* 버튼 위에 무언가 있으면 요구 질량을 모서리에 — 눌렸으면 칠한다 (2026-11-13). */}
+      {!tile.isVoid && obj
         && (tile.isKeyTile || tile.isYellowButton || tile.isRedButton) && cellSize >= 18 && (
         <ButtonMassBadge
           size={cellSize}
@@ -884,14 +883,17 @@ function ButtonMassText({ mass, color, size }: { mass: number; color: string; si
   );
 }
 
-// A square with the goal's star: its shape says which thing it switches on.
-function GreenButtonOverlay({ size }: { size: number }) {
+// A square with the goal's star: its shape says which thing it switches on. The star is
+// plump so that the required mass fits inside it. An old green+yellow cell passes no mass:
+// the yellow button drawn on top shows it.
+function GreenButtonOverlay({ size, mass }: { size: number; mass: number | null }) {
   return (
     <svg className="tile-overlay" width={size} height={size} viewBox="0 0 40 40">
-      <rect x="7.5" y="7.5" width="25" height="25" rx="4" fill="none" stroke="#2f9e57" strokeWidth="1.2" strokeDasharray="2.5 2.5" opacity="0.7" />
-      <rect x="10.5" y="10.5" width="19" height="19" rx="3" fill="#3fbf6a" stroke="#268a48" strokeWidth="1.8" opacity="0.95" />
-      <polygon points="20,12.6 22.1,17.1 27,17.7 23.4,21.1 24.3,26 20,23.6 15.7,26 16.6,21.1 13,17.7 17.9,17.1"
-        fill="#eafff0" strokeLinejoin="round" />
+      <rect x="6" y="6" width="28" height="28" rx="4.5" fill="none" stroke="#2f9e57" strokeWidth="1.2" strokeDasharray="2.5 2.5" opacity="0.7" />
+      <rect x="8.5" y="8.5" width="23" height="23" rx="3.5" fill="#3fbf6a" stroke="#268a48" strokeWidth="1.8" opacity="0.95" />
+      <polygon points="20.0,10.1 23.9,15.3 30.1,17.4 26.4,22.8 26.2,29.3 20.0,27.4 13.8,29.3 13.6,22.8 9.9,17.4 16.1,15.3"
+        fill="#eafff0" stroke="#eafff0" strokeWidth="1" strokeLinejoin="round" />
+      {mass != null && <ButtonMassText mass={mass} color="#14532b" size={size} />}
     </svg>
   );
 }
