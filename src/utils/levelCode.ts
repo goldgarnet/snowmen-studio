@@ -1,5 +1,6 @@
 import { Level, Tile, GameObject, SunDirection, TriangleCorner } from '../types';
 import { buttonMass } from '../engine/helpers';
+import { buttonColor, buttonKind, storedColor, wallColor, wallKind } from './buttonGroups';
 
 const BASE62 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 const SUN_DIRS: SunDirection[] = ['left', 'right', 'up', 'down'];
@@ -67,6 +68,15 @@ const BUTTON_MASS_MAGIC = 0b1001; // 4 bits
 // it, since with none of those sections present it sits where they are looked for.
 const RED_MAGIC = 0b1100; // 4 bits
 const RED_WALL_CODE = 0;
+// Optional group-color sub-section (2026-12-21), right after the red list (the last
+// section): the AND/OR buttons and walls that are not in their rule's first color (yellow /
+// red). [GROUP_MAGIC(4)] [count(11)] [index(11) + part(1) + color(3)]*count, cells in
+// row-major order, a cell's button (part 0) before its wall (part 1). Entries out of range,
+// on a void cell, or for a part the cell does not have are skipped when reading. A map with
+// only yellow AND and red OR has no such section and encodes byte-for-byte like before.
+// Decoders that do not know it (the game, adventure) stop before it and read every AND
+// group as one yellow group and every OR group as one red group.
+const GROUP_MAGIC = 0b0011; // 4 bits
 
 const TRI_CORNERS: TriangleCorner[] = ['tl', 'tr', 'bl', 'br'];
 
@@ -225,6 +235,7 @@ export function encodeLevelCode(level: Level): string {
   const voidTiles: number[] = [];
   const massButtons: { idx: number; mass: number }[] = [];
   const redCells: { idx: number; code: number }[] = [];
+  const groupColors: { idx: number; part: number; color: number }[] = [];
   for (let r = 0; r < level.height; r++) {
     for (let c = 0; c < level.width; c++) {
       if (level.tiles[r][c].isVoid) voidTiles.push(r * level.width + c);
@@ -234,6 +245,15 @@ export function encodeLevelCode(level: Level): string {
       }
       if (!tile.isVoid && (tile.isRedButton || tile.isRedWall)) {
         redCells.push({ idx: r * level.width + c, code: tile.isRedButton ? buttonMass(tile) : RED_WALL_CODE });
+      }
+      if (!tile.isVoid) {
+        const button = buttonKind(tile);
+        const buttonStored = button && storedColor(buttonColor(tile, button), button);
+        if (buttonStored != null) groupColors.push({ idx: r * level.width + c, part: 0, color: buttonStored });
+        // A red button drops a red wall of the same cell (RED_MAGIC), so its color goes too.
+        const wall = tile.isRedButton && !tile.isYellowWall ? null : wallKind(tile);
+        const wallStored = wall && storedColor(wallColor(tile, wall), wall);
+        if (wallStored != null) groupColors.push({ idx: r * level.width + c, part: 1, color: wallStored });
       }
       const obj = level.objects[r][c];
       if (obj && obj.type === 'block' && obj.triangleCorner) {
@@ -246,7 +266,7 @@ export function encodeLevelCode(level: Level): string {
   }
 
   if (special.length > 0 || triBlocks.length > 0 || triangleObjects.length > 0 || voidTiles.length > 0
-    || massButtons.length > 0 || redCells.length > 0) {
+    || massButtons.length > 0 || redCells.length > 0 || groupColors.length > 0) {
     pushBits(bits, EXT_MAGIC, 8);
     pushBits(bits, special.length, EXT_COUNT_BITS);
     for (const s of special) {
@@ -288,6 +308,15 @@ export function encodeLevelCode(level: Level): string {
       for (const cell of redCells) {
         pushBits(bits, cell.idx, EXT_INDEX_BITS);
         pushBits(bits, cell.code, 2);
+      }
+    }
+    if (groupColors.length > 0) {
+      pushBits(bits, GROUP_MAGIC, 4);
+      pushBits(bits, groupColors.length, EXT_COUNT_BITS);
+      for (const entry of groupColors) {
+        pushBits(bits, entry.idx, EXT_INDEX_BITS);
+        pushBits(bits, entry.part, 1);
+        pushBits(bits, entry.color, 3);
       }
     }
   }
@@ -542,6 +571,24 @@ function decodeLevelCodeWith(code: string, onTileFlags?: (index: number, flags: 
             t.isRedButton = true;
             if (code >= 2) t.buttonMass = code;
           }
+        }
+      }
+
+      // Group colors (see GROUP_MAGIC): read last, when every button and wall is known.
+      if (pos + 4 <= bits.length && readBits(bits, pos, 4) === GROUP_MAGIC) {
+        pos += 4;
+        const groupCount = readBits(bits, pos, EXT_COUNT_BITS); pos += EXT_COUNT_BITS;
+        for (let i = 0; i < groupCount; i++) {
+          const idx = readBits(bits, pos, EXT_INDEX_BITS); pos += EXT_INDEX_BITS;
+          const part = readBits(bits, pos, 1); pos += 1;
+          const color = readBits(bits, pos, 3); pos += 3;
+          const r = Math.floor(idx / width);
+          const c = idx % width;
+          if (r < 0 || r >= height || c < 0 || c >= width) continue;
+          const t = tiles[r][c];
+          const kind = part === 0 ? buttonKind(t) : wallKind(t);
+          if (t.isVoid || !kind) continue;
+          t[part === 0 ? 'buttonColor' : 'wallColor'] = storedColor(color, kind);
         }
       }
     }

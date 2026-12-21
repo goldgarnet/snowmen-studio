@@ -126,10 +126,10 @@
   box-shadow: inset 0 0 0 2px rgba(63, 191, 106, 0.5);
 }
 .grid-cell.ybutton {
-  box-shadow: inset 0 0 0 2px rgba(242, 197, 58, 0.55);
+  box-shadow: inset 0 0 0 2px var(--group-ring);
 }
 .grid-cell.rbutton {
-  box-shadow: inset 0 0 0 2px rgba(222, 75, 63, 0.5);
+  box-shadow: inset 0 0 0 2px var(--group-ring);
 }
 .grid-cell.soul.key {
   box-shadow: inset 0 0 0 2px rgba(168, 108, 255, 0.55), inset 0 0 0 4px rgba(63, 191, 106, 0.45);
@@ -252,10 +252,10 @@
   pointer-events: none;
 }
 
-/* 버튼 요구 질량 — 물체가 올라가 있을 때 칸 오른쪽 위 (2026-11-13). 눌렸으면 칠한다. */
+/* 버튼 요구 질량 — 물체가 올라가 있을 때 칸 오른쪽 아래 (2026-11-13). 눌렸으면 칠한다. */
 .button-mass-badge {
   position: absolute;
-  top: 1px;
+  bottom: 1px;
   right: 1px;
   z-index: 4;
   display: flex;
@@ -269,18 +269,13 @@
   box-sizing: border-box;
   background: rgba(255, 255, 255, 0.92);
 }
-.button-mass-badge.green { border-color: #268a48; color: #1d6b38; }
-.button-mass-badge.yellow { border-color: #bd9018; color: #7a5507; }
-.button-mass-badge.green.pressed { background: #2f9e57; color: #fff; }
-.button-mass-badge.yellow.pressed { background: #d9a520; color: #fff; }
-/* Red: an SVG hexagon (shape, not only color), so no circle border/background here. */
-.button-mass-badge.red { border: none; border-radius: 0; background: none; overflow: visible; }
-.button-mass-badge.red polygon { fill: rgba(255, 255, 255, 0.92); stroke: #942e42; }
-.button-mass-badge.red text { fill: #8a1c14; }
-.button-mass-badge.red.pressed polygon { fill: #c93a2f; }
-.button-mass-badge.red.pressed text { fill: #fff; }
+.button-mass-badge.goal { border-color: #268a48; border-radius: 25%; color: #1d6b38; }
+.button-mass-badge.goal.pressed { background: #2f9e57; color: #fff; }
+/* OR: an SVG hexagon (shape, not only color), so no circle border/background here. AND and
+   OR badges take their group's color inline (groupPalette.ts). */
+.button-mass-badge.or { border: none; border-radius: 0; background: none; overflow: visible; }
 
-/* 물체 밑에 깔린 눈꽃 — 칸 왼쪽 아래 (질량 배지는 오른쪽 위라 겹치지 않는다). */
+/* 물체 밑에 깔린 눈꽃 — 칸 왼쪽 아래 (질량 배지는 오른쪽 아래라 겹치지 않는다). */
 .flake-under-badge {
   position: absolute;
   left: 1px;

@@ -1,4 +1,5 @@
 import { Level, GameObject, Position, Direction, Tile, TriangleCorner } from '../types';
+import { DEFAULT_COLOR, buttonColor, wallColor } from '../utils/buttonGroups';
 import { getDirectionDelta, getOppositeDirection, isInBounds, getObjectHeight } from '../utils/level';
 
 // Triangle wall: the right-angle corner has two solid leg edges. Moving across a
@@ -55,15 +56,17 @@ export function isButtonPressed(level: Level, row: number, col: number): boolean
 }
 
 /**
- * Yellow walls are solid unless there is at least one yellow button AND every
- * yellow button is currently pressed (an object of at least its required mass on it).
- * With no yellow buttons, the walls never disappear — they behave like plain walls.
+ * Yellow (AND) walls of one group color are solid unless there is at least one yellow
+ * button of that color AND every one of them is currently pressed (an object of at least
+ * its required mass on it). With no such button the walls never disappear — they behave
+ * like plain walls. Other colors do not matter.
  */
-export function yellowWallsSolid(level: Level): boolean {
+export function yellowWallsSolid(level: Level, color = DEFAULT_COLOR.and): boolean {
   let hasButton = false;
   for (let r = 0; r < level.height; r++) {
     for (let c = 0; c < level.width; c++) {
-      if (level.tiles[r][c].isYellowButton) {
+      const tile = level.tiles[r][c];
+      if (tile.isYellowButton && buttonColor(tile, 'and') === color) {
         hasButton = true;
         if (!isButtonPressed(level, r, c)) return true; // a button not pressed → walls solid
       }
@@ -73,43 +76,52 @@ export function yellowWallsSolid(level: Level): boolean {
 }
 
 /**
- * Red walls (2026-11-28 user request) are solid unless at least ONE red button is
- * currently pressed (OR). With no red buttons — or none pressed — they behave like
- * plain walls, as yellow walls do. Independent of the yellow walls and of the goal.
+ * Red (OR) walls (2026-11-28 user request) of one group color are solid unless at least ONE
+ * red button of that color is currently pressed. With no such button — or none pressed —
+ * they behave like plain walls, as yellow walls do. Independent of every other group and
+ * of the goal.
  */
-export function redWallsSolid(level: Level): boolean {
+export function redWallsSolid(level: Level, color = DEFAULT_COLOR.or): boolean {
   for (let r = 0; r < level.height; r++) {
     for (let c = 0; c < level.width; c++) {
-      if (level.tiles[r][c].isRedButton && isButtonPressed(level, r, c)) return false; // one pressed → open
+      const tile = level.tiles[r][c];
+      if (tile.isRedButton && buttonColor(tile, 'or') === color && isButtonPressed(level, r, c)) return false; // one pressed → open
     }
   }
   return true; // no button pressed (or no button at all) → solid
 }
 
 /**
- * Is this tile a closed colored partition right now — a yellow wall while the yellow
- * walls are solid, or a red wall while the red walls are solid? The board is scanned for
- * a color's buttons only when the tile is a wall of that color (the solver runs this
- * engine, so plain cells must stay cheap). No cache: it judges the board as it is when
- * asked, which keeps every caller's timing exactly as before.
+ * Is this tile a closed colored partition right now — a yellow or red wall whose own group
+ * keeps it solid? The board is scanned for a group's buttons only when the tile is a wall
+ * of that group (the solver runs this engine, so plain cells must stay cheap). No cache: it
+ * judges the board as it is when asked, which keeps every caller's timing exactly as before.
  */
 export function isClosedWallTile(level: Level, tile: Tile): boolean {
-  if (tile.isYellowWall && yellowWallsSolid(level)) return true;
-  if (tile.isRedWall && redWallsSolid(level)) return true;
+  if (tile.isYellowWall && yellowWallsSolid(level, wallColor(tile, 'and'))) return true;
+  if (tile.isRedWall && redWallsSolid(level, wallColor(tile, 'or'))) return true;
   return false;
 }
 
 /**
- * The same judgement for a whole pass over the board (laser beams, shadows): each color's
- * state is computed at most once per judge, and only if a wall of that color is asked
+ * The same judgement for a whole pass over the board (laser beams, shadows): each group's
+ * state is computed at most once per judge, and only if a wall of that group is asked
  * about. Make one judge per pass, so the pass sees a single snapshot of the walls.
  */
 export function closedWallJudge(level: Level): (tile: Tile) => boolean {
-  let yellow: boolean | undefined;
-  let red: boolean | undefined;
+  const yellow: (boolean | undefined)[] = [];
+  const red: (boolean | undefined)[] = [];
   return (tile: Tile) => {
-    if (tile.isYellowWall && (yellow ??= yellowWallsSolid(level))) return true;
-    if (tile.isRedWall && (red ??= redWallsSolid(level))) return true;
+    if (tile.isYellowWall) {
+      const color = wallColor(tile, 'and');
+      yellow[color] ??= yellowWallsSolid(level, color);
+      if (yellow[color]) return true;
+    }
+    if (tile.isRedWall) {
+      const color = wallColor(tile, 'or');
+      red[color] ??= redWallsSolid(level, color);
+      if (red[color]) return true;
+    }
     return false;
   };
 }

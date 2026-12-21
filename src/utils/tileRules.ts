@@ -1,4 +1,5 @@
 import type { Level, Tile } from '../types';
+import { buttonColor, wallColor } from './buttonGroups';
 
 // Same-cell placement rules (2026-11-28 user request: a button, a soul footplate or the goal
 // may not share its cell with a crack or a hole; red buttons/walls). The editor's brushes refuse a forbidden
@@ -34,15 +35,15 @@ const HAS: Record<CellFeature, (tile: Tile) => boolean> = {
 export const BUTTON_FLOOR_MSG = '버튼은 균열·구멍과 같은 칸에 둘 수 없습니다';
 export const SOUL_PLATE_FLOOR_MSG = '영혼 발판은 균열·구멍과 같은 칸에 둘 수 없습니다';
 export const GOAL_FLOOR_MSG = '목표는 균열·구멍과 같은 칸에 둘 수 없습니다';
-export const RED_BUTTON_WALL_MSG = '빨간 버튼과 빨간 벽은 같은 칸에 둘 수 없습니다';
-export const YELLOW_RED_WALL_MSG = '노란 벽과 빨간 벽은 같은 칸에 둘 수 없습니다';
-export const RED_BUTTON_MIX_MSG = '빨간 버튼은 초록·노란 버튼과 같은 칸에 둘 수 없습니다';
+export const RED_BUTTON_WALL_MSG = 'OR 버튼과 OR 벽은 같은 칸에 둘 수 없습니다';
+export const YELLOW_RED_WALL_MSG = 'AND 벽과 OR 벽은 같은 칸에 둘 수 없습니다';
+export const RED_BUTTON_MIX_MSG = 'OR 버튼은 초록·AND 버튼과 같은 칸에 둘 수 없습니다';
 // A triangle wall and a yellow button/wall cannot share a cell: the map code stores both
 // in the same slot, so the yellow part would silently vanish on save (B-12). Red follows
 // yellow so the two colors read the same.
-export const TRIANGLE_YELLOW_MSG = '삼각 벽 칸에는 노란 버튼·노란 벽을 함께 둘 수 없습니다';
-export const TRIANGLE_RED_MSG = '삼각 벽 칸에는 빨간 버튼·빨간 벽을 함께 둘 수 없습니다';
-export const RED_WALL_NO_BUTTON_MSG = '빨간 버튼이 없어 빨간 벽이 열리지 않습니다';
+export const TRIANGLE_YELLOW_MSG = '삼각 벽 칸에는 AND 버튼·AND 벽을 함께 둘 수 없습니다';
+export const TRIANGLE_RED_MSG = '삼각 벽 칸에는 OR 버튼·OR 벽을 함께 둘 수 없습니다';
+export const RED_WALL_NO_BUTTON_MSG = '같은 색 OR 버튼이 없어 OR 벽이 열리지 않습니다';
 
 /**
  * Unordered same-cell pairs the editor refuses, each with the notice it shows. Allowed on
@@ -110,13 +111,16 @@ export interface CellConflict {
 
 /**
  * Cells of a map that break the rules above, in row-major order: a forbidden pair already
- * on one cell (older maps, imported codes or JSON), and every red wall of a map without
- * any red button (such a wall can never open). One entry per cell and message. The editor
+ * on one cell (older maps, imported codes or JSON), and every red wall whose group color
+ * has no red button (such a wall can never open). One entry per cell and message. The editor
  * only shows these; saving is never blocked.
  */
 export function cellConflicts(level: Level): CellConflict[] {
   const conflicts: CellConflict[] = [];
-  const hasRedButton = level.tiles.some((row) => row.some((tile) => !tile.isVoid && !!tile.isRedButton));
+  const orButtonColors = new Set<number>();
+  for (const row of level.tiles) {
+    for (const tile of row) if (!tile.isVoid && tile.isRedButton) orButtonColors.add(buttonColor(tile, 'or'));
+  }
   for (let row = 0; row < level.height; row++) {
     for (let col = 0; col < level.width; col++) {
       const tile = level.tiles[row][col];
@@ -125,7 +129,7 @@ export function cellConflicts(level: Level): CellConflict[] {
       for (const pair of FORBIDDEN_PAIRS) {
         if (HAS[pair.a](tile) && HAS[pair.b](tile)) messages.add(pair.message);
       }
-      if (tile.isRedWall && !hasRedButton) messages.add(RED_WALL_NO_BUTTON_MSG);
+      if (tile.isRedWall && !orButtonColors.has(wallColor(tile, 'or'))) messages.add(RED_WALL_NO_BUTTON_MSG);
       for (const message of messages) conflicts.push({ row, col, message });
     }
   }

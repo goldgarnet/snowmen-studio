@@ -1,6 +1,8 @@
-import { memo, useState, useCallback, useRef, useEffect, useId, useLayoutEffect, type TouchEvent as ReactTouchEvent } from 'react';
+import { memo, useState, useCallback, useRef, useEffect, useId, useLayoutEffect, type CSSProperties, type TouchEvent as ReactTouchEvent } from 'react';
 import { BodySkin, Direction, GameObject, Level, Tile } from '../../types';
-import { buttonMass, isButtonPressed, isPressedBy, isTriangleLegEdge, redWallsSolid, yellowWallsSolid } from '../../engine/helpers';
+import { buttonMass, isButtonPressed, isPressedBy, isTriangleLegEdge, closedWallJudge } from '../../engine/helpers';
+import { buttonColor, buttonKind, wallColor, wallKind } from '../../utils/buttonGroups';
+import { GROUP_PALETTES, type GroupPalette } from './groupPalette';
 import { runGridFx, type CachedObject, type GridFxCue, type MotionInfo, type RecentMove, type WarmCell } from './gridFx';
 import './Grid.css';
 
@@ -46,8 +48,7 @@ interface GridCellProps {
   obj: GameObject | null;
   cellSize: number;
   goalActive: boolean;
-  yellowSolid: boolean;
-  redSolid: boolean;
+  wallClosed: boolean;
   highlightPlayer?: boolean;
   thumbnail?: boolean;
   editorInteractive: boolean;
@@ -89,7 +90,7 @@ function collectMotionPositions(level: Level): Map<string, MotionInfo> {
 // references. Compare their primitive fields and retain the existing DOM/SVG subtree
 // unless that particular cell actually changed.
 const GridCell = memo(function GridCell({
-  row, col, tile, obj, cellSize, goalActive, yellowSolid, redSolid,
+  row, col, tile, obj, cellSize, goalActive, wallClosed,
   highlightPlayer, thumbnail, editorInteractive, isSelected, isWarned, snowmanFilterId, goalGradientId,
   onMouseDown, onMouseEnter,
   onTouchStart,
@@ -107,11 +108,15 @@ const GridCell = memo(function GridCell({
     tile.isSoulSwap ? 'soul' : '',
     tile.isKeyTile ? 'key' : '',
     tile.isYellowButton ? 'ybutton' : '',
-    tile.isYellowWall ? (yellowSolid ? 'ywall ywall-solid' : 'ywall ywall-open') : '',
+    tile.isYellowWall ? (wallClosed ? 'ywall ywall-solid' : 'ywall ywall-open') : '',
     tile.isRedButton ? 'rbutton' : '',
-    tile.isRedWall ? (redSolid ? 'rwall rwall-solid' : 'rwall rwall-open') : '',
+    tile.isRedWall ? (wallClosed ? 'rwall rwall-solid' : 'rwall rwall-open') : '',
     tile.isHole ? 'hole' : '',
   ].filter(Boolean).join(' ');
+  const button = buttonKind(tile);
+  const wall = wallKind(tile);
+  const buttonPalette = button && GROUP_PALETTES[buttonColor(tile, button)];
+  const wallPalette = wall && GROUP_PALETTES[wallColor(tile, wall)];
 
   return (
     <div
@@ -123,22 +128,21 @@ const GridCell = memo(function GridCell({
       onMouseEnter={thumbnail ? undefined : () => onMouseEnter(row, col)}
       onTouchStart={thumbnail || !editorInteractive ? undefined : (event) => onTouchStart(row, col, event)}
       onContextMenu={(event) => event.preventDefault()}
-      style={{ width: cellSize, height: cellSize, position: 'relative' }}
+      style={{ width: cellSize, height: cellSize, position: 'relative', '--group-ring': buttonPalette?.ring } as CSSProperties}
     >
       {!tile.isVoid && tile.isGoal && <GoalOverlay size={cellSize} locked={!goalActive} gradientId={goalGradientId} />}
       {(tile.isRowArch || tile.isColumnArch) && (
         <TunnelOverlay size={cellSize} isRow={tile.isRowArch} />
       )}
       {tile.isSoulSwap && <SoulSwapOverlay size={cellSize} />}
-      {tile.isKeyTile && <GreenButtonOverlay size={cellSize} mass={obj ? null : buttonMass(tile)} />}
-      {tile.isYellowButton && <YellowButtonOverlay size={cellSize} mass={obj ? null : buttonMass(tile)} />}
-      {tile.isRedButton && <RedButtonOverlay size={cellSize} mass={obj ? null : buttonMass(tile)} />}
+      {tile.isKeyTile && <GreenButtonOverlay size={cellSize} />}
+      {tile.isYellowButton && buttonPalette && <AndButtonOverlay size={cellSize} mass={obj ? null : buttonMass(tile)} palette={buttonPalette} />}
+      {tile.isRedButton && buttonPalette && <OrButtonOverlay size={cellSize} mass={obj ? null : buttonMass(tile)} palette={buttonPalette} />}
       {/* 눈꽃은 버튼 위 레이어 — 버튼 그림에 가려지지 않게 (2026-11-30) */}
       {tile.isFlake && !obj && (
         <FlakeOverlay size={cellSize} onButton={!!(tile.isKeyTile || tile.isYellowButton || tile.isRedButton)} />
       )}
-      {tile.isYellowWall && <ColorWallOverlay size={cellSize} solid={yellowSolid} palette={YELLOW_WALL} />}
-      {tile.isRedWall && <ColorWallOverlay size={cellSize} solid={redSolid} palette={RED_WALL} />}
+      {wallPalette && <ColorWallOverlay size={cellSize} solid={wallClosed} palette={wallPalette.wall} />}
       {tile.isHole && <HoleOverlay size={cellSize} />}
       {tile.isCrack && <CrackOverlay size={cellSize} warm={!!tile.isWarm} armed={!!tile.crackArmed} />}
       {tile.triangle && <TriangleOverlay corner={tile.triangle} size={cellSize} />}
@@ -150,12 +154,15 @@ const GridCell = memo(function GridCell({
           {renderObject(obj, cellSize, snowmanFilterId)}
         </div>
       )}
-      {/* 버튼 위에 무언가 있으면 요구 질량을 모서리에 — 눌렸으면 칠한다 (2026-11-13) */}
-      {!tile.isVoid && obj && (tile.isKeyTile || tile.isYellowButton || tile.isRedButton) && cellSize >= 18 && (
+      {/* 버튼 위에 무언가 있으면 요구 질량을 모서리에 — 눌렸으면 칠한다 (2026-11-13).
+          초록 버튼은 가운데가 별이라, 비어 있어도 요구 질량이 2 이상이면 모서리에 적는다. */}
+      {!tile.isVoid && (obj || (tile.isKeyTile && !tile.isYellowButton && buttonMass(tile) > 1))
+        && (tile.isKeyTile || tile.isYellowButton || tile.isRedButton) && cellSize >= 18 && (
         <ButtonMassBadge
           size={cellSize}
           mass={buttonMass(tile)}
-          color={tile.isRedButton ? 'red' : tile.isKeyTile ? 'green' : 'yellow'}
+          kind={tile.isRedButton ? 'or' : tile.isKeyTile ? 'goal' : 'and'}
+          palette={buttonPalette}
           pressed={isPressedBy(tile, obj)}
         />
       )}
@@ -170,8 +177,7 @@ const GridCell = memo(function GridCell({
   prev.col === next.col &&
   prev.cellSize === next.cellSize &&
   prev.goalActive === next.goalActive &&
-  prev.yellowSolid === next.yellowSolid &&
-  prev.redSolid === next.redSolid &&
+  prev.wallClosed === next.wallClosed &&
   prev.highlightPlayer === next.highlightPlayer &&
   prev.thumbnail === next.thumbnail &&
   prev.editorInteractive === next.editorInteractive &&
@@ -198,6 +204,7 @@ export default function Grid({
   const dragButtonRef = useRef<'left-cell' | 'left-edge' | 'right-cell' | 'right-edge' | null>(null);
   const touchDragRef = useRef(false);
   const lastTouchCellRef = useRef<{ row: number; col: number } | null>(null);
+  const lastTouchEndRef = useRef(-Infinity);
 
   // Reset drag flags if the mouse is released anywhere (even outside the grid).
   useEffect(() => {
@@ -208,6 +215,7 @@ export default function Grid({
 
   useEffect(() => {
     const endTouchDrag = () => {
+      if (touchDragRef.current) lastTouchEndRef.current = performance.now();
       touchDragRef.current = false;
       lastTouchCellRef.current = null;
     };
@@ -256,6 +264,9 @@ export default function Grid({
       dragButtonRef.current = 'right-cell';
       interactionRef.current.onCellErase?.(row, col);
     } else if (button === 0) {
+      // Browsers replay a tap as mouse events. The touch already did the edit; running it
+      // again would advance a clicked block twice.
+      if (performance.now() - lastTouchEndRef.current < 500) return;
       dragButtonRef.current = 'left-cell';
       interactionRef.current.onCellClick?.(row, col, toggleSelection);
     }
@@ -455,10 +466,9 @@ export default function Grid({
     }
   }
 
-  // Yellow walls are solid (visible/blocking) unless all yellow buttons are pressed;
-  // red walls unless at least one red button is pressed (OR).
-  const yellowSolid = yellowWallsSolid(level);
-  const redSolid = redWallsSolid(level);
+  // AND walls are solid (visible/blocking) unless all buttons of their color are pressed;
+  // OR walls unless at least one is.
+  const wallClosed = closedWallJudge(level);
   const moveGhostDestinationKeys = new Set(
     moveGhost?.sourceCells.map(({ row, col }) => (
       `${row + moveGhost.delta.dr},${col + moveGhost.delta.dc}`
@@ -523,8 +533,7 @@ export default function Grid({
                   obj={obj}
                   cellSize={cellSize}
                   goalActive={goalActive}
-                  yellowSolid={yellowSolid}
-                  redSolid={redSolid}
+                  wallClosed={wallClosed(tile)}
                   highlightPlayer={highlightPlayer}
                   thumbnail={thumbnail}
                   editorInteractive={!!onCellClick}
@@ -570,7 +579,7 @@ export default function Grid({
         )}
 
         {/* Laser beam overlay */}
-        <LaserBeamOverlay level={level} cellSize={cellSize} yellowSolid={yellowSolid} redSolid={redSolid} />
+        <LaserBeamOverlay level={level} cellSize={cellSize} wallClosed={wallClosed} />
 
         {/* Arch visuals overlay (absolute pixel positioning over the grid) */}
         <div className="edge-overlay" style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 3 }}>
@@ -875,32 +884,34 @@ function ButtonMassText({ mass, color, size }: { mass: number; color: string; si
   );
 }
 
-function GreenButtonOverlay({ size, mass }: { size: number; mass: number | null }) {
+// A square with the goal's star: its shape says which thing it switches on.
+function GreenButtonOverlay({ size }: { size: number }) {
   return (
     <svg className="tile-overlay" width={size} height={size} viewBox="0 0 40 40">
-      <circle cx="20" cy="20" r="12" fill="none" stroke="#2f9e57" strokeWidth="1.2" strokeDasharray="2.5 2.5" opacity="0.7" />
-      <circle cx="20" cy="20" r="9" fill="#3fbf6a" stroke="#268a48" strokeWidth="1.8" opacity="0.92" />
-      <circle cx="20" cy="20" r={mass == null ? 4.5 : 6.4} fill="#8fe6ab" opacity="0.9" />
-      {mass != null && <ButtonMassText mass={mass} color="#14532d" size={size} />}
+      <rect x="7.5" y="7.5" width="25" height="25" rx="4" fill="none" stroke="#2f9e57" strokeWidth="1.2" strokeDasharray="2.5 2.5" opacity="0.7" />
+      <rect x="10.5" y="10.5" width="19" height="19" rx="3" fill="#3fbf6a" stroke="#268a48" strokeWidth="1.8" opacity="0.95" />
+      <polygon points="20,12.6 22.1,17.1 27,17.7 23.4,21.1 24.3,26 20,23.6 15.7,26 16.6,21.1 13,17.7 17.9,17.1"
+        fill="#eafff0" strokeLinejoin="round" />
     </svg>
   );
 }
 
-// Yellow button: pressing all of them removes every yellow wall.
-function YellowButtonOverlay({ size, mass }: { size: number; mass: number | null }) {
+// AND button (round): pressing all of one color removes every AND wall of that color.
+function AndButtonOverlay({ size, mass, palette }: { size: number; mass: number | null; palette: GroupPalette }) {
+  const { dash, body, edge, core, text } = palette.button;
   return (
     <svg className="tile-overlay" width={size} height={size} viewBox="0 0 40 40">
-      <circle cx="20" cy="20" r="12" fill="none" stroke="#c99a1e" strokeWidth="1.2" strokeDasharray="2.5 2.5" opacity="0.7" />
-      <circle cx="20" cy="20" r="9" fill="#f2c53a" stroke="#bd9018" strokeWidth="1.8" opacity="0.95" />
-      <circle cx="20" cy="20" r={mass == null ? 4.5 : 6.4} fill="#ffe89a" opacity="0.95" />
-      {mass != null && <ButtonMassText mass={mass} color="#6b4a06" size={size} />}
+      <circle cx="20" cy="20" r="12" fill="none" stroke={dash} strokeWidth="1.2" strokeDasharray="2.5 2.5" opacity="0.7" />
+      <circle cx="20" cy="20" r="9" fill={body} stroke={edge} strokeWidth="1.8" opacity="0.95" />
+      <circle cx="20" cy="20" r={mass == null ? 4.5 : 6.4} fill={core} opacity="0.95" />
+      {mass != null && <ButtonMassText mass={mass} color={text} size={size} />}
     </svg>
   );
 }
 
-// Red button (2026-11-28): pressing any one of them removes every red wall. Hexagonal so
-// it never relies on color alone — green and yellow are round here, and red/green is the
-// pair color-blind players confuse most. Placeholder art; the team decides the final look.
+// OR button (2026-11-28): pressing any one of a color removes every OR wall of that color.
+// The shape tells the rule (AND is round, the goal's button is a square with a star); the
+// color only tells the group.
 function hexPoints(r: number, cx = 20, cy = 20): string {
   return [0, 60, 120, 180, 240, 300]
     .map((deg) => {
@@ -910,53 +921,54 @@ function hexPoints(r: number, cx = 20, cy = 20): string {
     .join(' ');
 }
 
-function RedButtonOverlay({ size, mass }: { size: number; mass: number | null }) {
+function OrButtonOverlay({ size, mass, palette }: { size: number; mass: number | null; palette: GroupPalette }) {
+  const { dash, body, edge, core, text } = palette.button;
   return (
     <svg className="tile-overlay" width={size} height={size} viewBox="0 0 40 40">
-      <polygon points={hexPoints(13)} fill="none" stroke="#b8372d" strokeWidth="1.2" strokeDasharray="2.5 2.5" opacity="0.7" />
-      <polygon points={hexPoints(10)} fill="#cc4d61" stroke="#942e42" strokeWidth="1.8" strokeLinejoin="round" opacity="0.95" />
-      <polygon points={hexPoints(mass == null ? 5 : 7)} fill="#ffb4aa" opacity="0.95" />
-      {mass != null && <ButtonMassText mass={mass} color="#6e1510" size={size} />}
+      <polygon points={hexPoints(13)} fill="none" stroke={dash} strokeWidth="1.2" strokeDasharray="2.5 2.5" opacity="0.7" />
+      <polygon points={hexPoints(10)} fill={body} stroke={edge} strokeWidth="1.8" strokeLinejoin="round" opacity="0.95" />
+      <polygon points={hexPoints(mass == null ? 5 : 7)} fill={core} opacity="0.95" />
+      {mass != null && <ButtonMassText mass={mass} color={text} size={size} />}
     </svg>
   );
 }
 
-// 물체가 올라간 버튼의 요구 질량 — 물체에 가리지 않게 칸 오른쪽 위에. 눌렸으면(질량이 넉넉하면) 칠한다.
-// 빨간 버튼의 배지는 버튼처럼 육각형이다(색만으로 구분하지 않는다).
-function ButtonMassBadge({ size, mass, color, pressed }: {
-  size: number; mass: number; color: 'green' | 'yellow' | 'red'; pressed: boolean;
+// 물체가 올라간 버튼의 요구 질량 — 물체에 가리지 않게 칸 오른쪽 아래에. 눌렸으면(질량이 넉넉하면) 칠한다.
+// OR 버튼의 배지는 버튼처럼 육각형이다(색만으로 구분하지 않는다).
+function ButtonMassBadge({ size, mass, kind, palette, pressed }: {
+  size: number; mass: number; kind: 'goal' | 'and' | 'or'; palette: GroupPalette | null; pressed: boolean;
 }) {
   const d = Math.max(13, Math.round(size * 0.34));
   const title = pressed ? `요구 질량 ${mass} · 눌림` : `요구 질량 ${mass} · 아직 안 눌림`;
-  if (color === 'red') {
+  const badge = palette?.badge;
+  if (kind === 'or' && badge) {
     return (
-      <svg className={`button-mass-badge red${pressed ? ' pressed' : ''}`} width={d} height={d} viewBox="0 0 40 40">
+      <svg className="button-mass-badge or" width={d} height={d} viewBox="0 0 40 40">
         <title>{title}</title>
-        <polygon points={hexPoints(18.5)} strokeWidth="3" strokeLinejoin="round" />
-        <text x="20" y="27.5" textAnchor="middle" fontSize="23" fontWeight="800"
+        <polygon points={hexPoints(18.5)} strokeWidth="3" strokeLinejoin="round"
+          fill={pressed ? badge.on : 'rgba(255, 255, 255, 0.92)'} stroke={badge.line} />
+        <text x="20" y="27.5" textAnchor="middle" fontSize="23" fontWeight="800" fill={pressed ? badge.onText : badge.text}
           fontFamily="Pretendard, -apple-system, 'Malgun Gothic', sans-serif">{mass}</text>
       </svg>
     );
   }
   return (
     <div
-      className={`button-mass-badge ${color}${pressed ? ' pressed' : ''}`}
-      style={{ width: d, height: d, fontSize: Math.round(d * 0.66) }}
+      className={`button-mass-badge ${kind}${pressed ? ' pressed' : ''}`}
+      style={{
+        width: d, height: d, fontSize: Math.round(d * 0.66),
+        ...(kind === 'and' && badge && {
+          borderColor: badge.line, color: pressed ? badge.onText : badge.text, ...(pressed && { background: badge.on }),
+        }),
+      }}
       title={title}
     >{mass}</div>
   );
 }
 
-interface WallPalette { fill: string; line: string; edge: string; open: string }
-const YELLOW_WALL: WallPalette = { fill: '#e6b422', line: '#c99320', edge: '#b5860f', open: 'rgba(230,180,34,0.10)' };
-// Crimson placeholder like the game's C_RED — the earlier tomato red read as an armed crack or a
-// laser beam. The final look is the team's call.
-const RED_WALL: WallPalette = { fill: '#c44a5e', line: '#9a3348', edge: '#7e2639', open: 'rgba(204,77,97,0.10)' };
-
-// Yellow/red wall: solid unless its buttons open it (yellow: all pressed, red: any one
-// pressed); when "open" it shows a faint dashed outline of where it will reappear. The red
-// wall is the yellow drawing in red (placeholder until the team's art).
-function ColorWallOverlay({ size, solid, palette }: { size: number; solid: boolean; palette: WallPalette }) {
+// AND/OR wall: solid unless the buttons of its color open it (AND: all pressed, OR: any one
+// pressed); when "open" it shows a faint dashed outline of where it will reappear.
+function ColorWallOverlay({ size, solid, palette }: { size: number; solid: boolean; palette: GroupPalette['wall'] }) {
   if (solid) {
     // Keep the wall above objects, while the central block-sized cutout lets the
     // underlying tile show through.
@@ -1046,15 +1058,12 @@ const BEAM_DIRS: Record<string, [number, number]> = {
   right: [1, 0], left: [-1, 0], up: [0, -1], down: [0, 1],
 };
 
-function LaserBeamOverlay({ level, cellSize, yellowSolid, redSolid }: {
+function LaserBeamOverlay({ level, cellSize, wallClosed }: {
   level: Level;
   cellSize: number;
-  yellowSolid: boolean;
-  redSolid: boolean;
+  wallClosed: (tile: Tile) => boolean;
 }) {
-  const closed = (tile: Tile | undefined) => !!tile && (
-    (yellowSolid && !!tile.isYellowWall) || (redSolid && !!tile.isRedWall)
-  );
+  const closed = (tile: Tile | undefined) => !!tile && wallClosed(tile);
   const beams: React.ReactElement[] = [];
   const gw = level.width;
   const gh = level.height;

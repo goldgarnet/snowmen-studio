@@ -34,20 +34,25 @@ export interface Tile {
   // Green button (formerly "key footplate"): while any green button exists on the
   // map, the goal is only active when every green button is covered by an object.
   isKeyTile?: boolean;
-  // Yellow button: while ALL yellow buttons are pressed, every yellow wall
-  // disappears (toggles back when any yellow button stops being pressed).
+  // AND button (yellow unless buttonColor says otherwise): while ALL AND buttons of one
+  // color are pressed, every AND wall of that color disappears (toggles back when any of
+  // them stops being pressed). Each color is its own group — see utils/buttonGroups.ts.
   isYellowButton?: boolean;
   // Required mass of the green/yellow/red button on this tile (2026-11-13 team decision):
   // the button counts as pressed only while the object on it has mass (= size) of at
   // least this much. 1..3; undefined = 1, which is how every pre-existing button reads.
   buttonMass?: number;
-  // Yellow wall: acts like a solid wall unless all yellow buttons are pressed.
+  // Group color (0..7) of this tile's AND/OR button and AND/OR wall. Undefined = the
+  // rule's first color: yellow for AND, red for OR, which is how every older map reads.
+  buttonColor?: number;
+  wallColor?: number;
+  // AND wall: acts like a solid wall unless all AND buttons of its color are pressed.
   isYellowWall?: boolean;
-  // Red button (2026-11-28 user request): while ANY red button is pressed (OR), every
-  // red wall disappears. Same required mass (buttonMass) as the other buttons.
+  // OR button (2026-11-28 user request; red unless buttonColor says otherwise): while ANY
+  // OR button of a color is pressed, every OR wall of that color disappears. Same required mass (buttonMass) as the other buttons.
   isRedButton?: boolean;
-  // Red wall: acts like a solid wall unless at least one red button is pressed; with no
-  // red button on the map it never opens (like yellow).
+  // OR wall: acts like a solid wall unless at least one OR button of its color is pressed;
+  // with no such button on the map it never opens (like AND).
   isRedWall?: boolean;
   // (Orange buttons/walls and portals were removed from the game on 2026-11-03 by team
   // decision. Old map codes still carry their bits; the decoder reads and drops them, so

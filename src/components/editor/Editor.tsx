@@ -2,6 +2,13 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRe
 import { Level, SunDirection, Tile, GameObject, TriangleCorner } from '../../types';
 import { createDefaultTile, createLevel, cloneLevel, deserializeLevel } from '../../utils/level';
 import { encodeLevelCode, decodeLevelCode } from '../../utils/levelCode';
+import { cycleBlock } from '../../utils/blockCycle';
+import {
+  buttonColor, countGroup, freeColor, listGroups, storedColor, swapColor, swapGroupColors,
+  type GroupColors, type GroupKind,
+} from '../../utils/buttonGroups';
+import GroupPicker from './GroupPicker';
+import { GROUP_PALETTES } from './groupPalette';
 import { isPlayerInLaserBeam } from '../../engine/turn';
 import { brushRefusal, cellConflicts } from '../../utils/tileRules';
 import Grid from './Grid';
@@ -53,6 +60,8 @@ const OBJECT_TOOLS: EditorTool[] = ['player', 'snowballLarge', 'snowballSmall', 
 // edge and would intercept ordinary tile editing near cell borders. Existing
 // edge arches remain right-clickable in Grid regardless of the selected tool.
 const EDGE_TOOLS: EditorTool[] = ['edgeArch1', 'edgeArch2'];
+// Clicking a block already placed by one of these tools advances its direction / number.
+const CYCLE_TOOLS: EditorTool[] = ['triangle', 'laser', 'tree', 'keyTile', 'yellowButton', 'redButton'];
 
 // Tool shortcuts follow the editor's top-to-bottom, left-to-right layout. Use
 // KeyboardEvent.code below so they work even while a Korean IME is active.
@@ -172,6 +181,13 @@ export interface EditorSessionState {
   undo: Level[];
   redo: Level[];
   tool: EditorTool;
+  groups?: GroupState;
+}
+
+// `empty`: groups added but not painted yet. `active`: the group each rule's tools paint.
+interface GroupState {
+  empty: GroupColors;
+  active: Record<GroupKind, number>;
 }
 
 export interface EditorHistoryState {
@@ -195,6 +211,13 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
   // 초록 · 노랑 · 빨강 버튼을 놓을 때의 요구 질량(1~3). 2026-11-13 팀 결정: 질량 = 크기.
   const [buttonMassChoice, setButtonMassChoice] = useState<1 | 2 | 3>(1);
   const [triCorner, setTriCorner] = useState<TriangleCorner>('tl');
+  const [groupState, setGroupState] = useState<GroupState>(
+    initialSession?.groups ?? { empty: { and: [], or: [] }, active: { and: 0, or: 1 } },
+  );
+  const groups = useMemo(() => listGroups(level, groupState.empty), [level, groupState.empty]);
+  // An undo or import can remove the active group: fall back to the rule's first one.
+  const activeColor = (kind: GroupKind) =>
+    (groups[kind].includes(groupState.active[kind]) ? groupState.active[kind] : groups[kind][0]);
   const [showImportExport, setShowImportExport] = useState(false);
   const [jsonText, setJsonText] = useState('');
   const [copyMsg, setCopyMsg] = useState(false);
@@ -255,8 +278,8 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
   }, [onHistoryChange, redoStack.length, undoStack.length]);
 
   useEffect(() => {
-    onSessionChange?.({ undo: undoStack, redo: redoStack, tool: selectedTool });
-  }, [onSessionChange, redoStack, selectedTool, undoStack]);
+    onSessionChange?.({ undo: undoStack, redo: redoStack, tool: selectedTool, groups: groupState });
+  }, [groupState, onSessionChange, redoStack, selectedTool, undoStack]);
 
   // === Selection / move state (used by the 'select' tool) ===
   const [selection, setSelection] = useState<Set<string>>(new Set());
@@ -550,11 +573,36 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     return true;
   };
 
+  // The cell whose block the current press advanced. Re-entering it during the same drag
+  // must not paint the sidebar value back over the new one.
+  const cycledCellRef = useRef<Pos | null>(null);
+
+  const toolGroup = selectedTool === 'yellowButton' ? activeColor('and') : selectedTool === 'redButton' ? activeColor('or') : undefined;
+
+  // Returns true when the click landed on a block that the selected tool can advance.
+  const cycleCell = (row: number, col: number): boolean => {
+    const newLevel = cloneLevel(level);
+    if (!cycleBlock(newLevel, row, col, selectedTool, toolGroup)) return false;
+    // A value that would shoot the player at the start is skipped, so a laser next to the
+    // player can still be turned to the directions after it.
+    for (let step = 0; step < 2 && refusesPlayerInBeam(newLevel, level); step++) {
+      cycleBlock(newLevel, row, col, selectedTool, toolGroup);
+    }
+    if (refusesPlayerInBeam(newLevel, level)) return true;
+    pushUndo();
+    cycledCellRef.current = { r: row, c: col };
+    dragLevelRef.current = newLevel;
+    setLevel(newLevel);
+    return true;
+  };
+
   const handleCellClick = (row: number, col: number, toggleSelection = false) => {
     if (selectedTool === 'select') {
       handleSelectStart(row, col, toggleSelection);
       return;
     }
+    cycledCellRef.current = null;
+    if (cycleCell(row, col)) return;
     const newLevel = cloneLevel(level);
     applyTool(newLevel, row, col, selectedTool);
     if (refusesPlayerInBeam(newLevel, level)) return;
@@ -571,6 +619,7 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
       return;
     }
     if (!DRAG_TOOLS.includes(selectedTool)) return;
+    if (cycledCellRef.current?.r === row && cycledCellRef.current.c === col) return;
     const base = dragLevelRef.current ?? level;
     const newLevel = cloneLevel(base);
     applyTool(newLevel, row, col, selectedTool);
@@ -657,6 +706,16 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     if (col + 1 < lv.width) lv.tiles[row][col + 1].edgeArchLeft = 0;
   };
 
+  const paintGroupButton = (tile: Tile, kind: GroupKind) => {
+    const flag = kind === 'and' ? 'isYellowButton' : 'isRedButton';
+    const color = activeColor(kind);
+    // Moving a placed button to another group keeps its required mass.
+    const moved = !!tile[flag] && buttonColor(tile, kind) !== color;
+    tile[flag] = true;
+    tile.buttonColor = storedColor(color, kind);
+    if (!moved) tile.buttonMass = buttonMassChoice > 1 ? buttonMassChoice : undefined;
+  };
+
   const applyTool = (lv: Level, row: number, col: number, tool: EditorTool) => {
     const tile = lv.tiles[row][col];
 
@@ -725,18 +784,18 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
       // A triangle wall and a yellow/red button or wall never share a cell (brushRefusal
       // above; the map code stores triangle and yellow in the same slot, B-12).
       case 'yellowButton':
-        tile.isYellowButton = true;
-        tile.buttonMass = buttonMassChoice > 1 ? buttonMassChoice : undefined;
+        paintGroupButton(tile, 'and');
         break;
       case 'yellowWall':
         tile.isYellowWall = true;
+        tile.wallColor = storedColor(activeColor('and'), 'and');
         break;
       case 'redButton':
-        tile.isRedButton = true;
-        tile.buttonMass = buttonMassChoice > 1 ? buttonMassChoice : undefined;
+        paintGroupButton(tile, 'or');
         break;
       case 'redWall':
         tile.isRedWall = true;
+        tile.wallColor = storedColor(activeColor('or'), 'or');
         break;
       case 'hole':
         // A hole can't hold an object or a crack.
@@ -819,20 +878,24 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
         }
         if (tile.isRedWall) {
           tile.isRedWall = false;
+          if (!tile.isYellowWall) delete tile.wallColor;
           break;
         }
         if (tile.isYellowWall) {
           tile.isYellowWall = false;
+          delete tile.wallColor;
           break;
         }
         // The buttons of one cell share its required mass: drop it with the last button.
         if (tile.isRedButton) {
           tile.isRedButton = false;
+          if (!tile.isYellowButton) delete tile.buttonColor;
           if (!tile.isKeyTile && !tile.isYellowButton) delete tile.buttonMass;
           break;
         }
         if (tile.isYellowButton) {
           tile.isYellowButton = false;
+          delete tile.buttonColor;
           if (!tile.isKeyTile && !tile.isRedButton) delete tile.buttonMass;
           break;
         }
@@ -1043,7 +1106,7 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     snowman3: { label: '크기 3', emoji: '⛄' },
     triangle: { label: '삼각 벽', emoji: '◢' },
     yellowWall: { label: '벽', emoji: '🟨' },
-    keyTile: { label: '초록 버튼', emoji: '🟢' },
+    keyTile: { label: '초록 버튼', emoji: '❇️' },
     yellowButton: { label: '버튼', emoji: '🟡' },
     redWall: { label: '벽', emoji: '🟥' },
     redButton: { label: '버튼', emoji: '🛑' },
@@ -1071,6 +1134,7 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     tools?: EditorTool[];
     columns?: number;
     subgroups?: { label: string; tools: EditorTool[] }[];
+    kind?: GroupKind;
   }[] = [
     { label: '기본', tools: ['player'] },
     { label: '눈사람', tools: ['snowman1', 'snowman2', 'snowman3'] },
@@ -1082,10 +1146,67 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     },
     { label: '장애물', tools: ['wall', 'tree', 'triangle', 'block'], columns: 2 },
     { label: '터널', tools: ['columnTunnel', 'rowTunnel'] },
-    { label: '노랑', tools: ['yellowWall', 'yellowButton'] },
-    { label: '빨강', tools: ['redWall', 'redButton'] },
+    { label: 'AND · 같은 색을 모두 눌러야 열림', tools: ['yellowWall', 'yellowButton'], kind: 'and' },
+    { label: 'OR · 같은 색 하나만 눌러도 열림', tools: ['redWall', 'redButton'], kind: 'or' },
     { label: '특수', tools: ['keyTile', 'laser', 'soulSwap'], columns: 2 },
   ];
+
+  const addGroup = (kind: GroupKind) => {
+    const color = freeColor([...groups.and, ...groups.or]);
+    if (color === null) return;
+    // Keep the groups shown now: a rule's first group may be there only as its default.
+    setGroupState((state) => ({
+      empty: { and: [...groups.and], or: [...groups.or], [kind]: [...groups[kind], color] },
+      active: { ...state.active, [kind]: color },
+    }));
+    setSelectedTool(kind === 'and' ? 'yellowButton' : 'redButton');
+    clearSelection();
+  };
+
+  const recolorGroup = (kind: GroupKind, color: number) => {
+    const from = activeColor(kind);
+    if (from === color) return;
+    const isEmpty = (k: GroupKind, c: number) => {
+      const { buttons, walls } = countGroup(level, k, c);
+      return buttons + walls === 0;
+    };
+    const remap = (k: GroupKind) => groups[k].filter((c) => isEmpty(k, c)).map((c) => swapColor(c, from, color));
+    const active = { and: swapColor(activeColor('and'), from, color), or: swapColor(activeColor('or'), from, color) };
+    setGroupState({ empty: { and: remap('and'), or: remap('or') }, active });
+    const newLevel = cloneLevel(level);
+    if (swapGroupColors(newLevel, from, color)) {
+      pushUndo();
+      setLevel(newLevel);
+    }
+  };
+
+  const removeEmptyGroup = (kind: GroupKind, color: number) => {
+    setGroupState((state) => ({
+      ...state,
+      empty: { and: [...groups.and], or: [...groups.or], [kind]: groups[kind].filter((c) => c !== color) },
+    }));
+  };
+
+  const renderGroupPicker = (kind: GroupKind) => {
+    const active = activeColor(kind);
+    return (
+      <GroupPicker kind={kind} groups={groups} active={active} count={countGroup(level, kind, active)}
+        onSelect={(color) => setGroupState((state) => ({ ...state, active: { ...state.active, [kind]: color } }))}
+        onAdd={() => addGroup(kind)}
+        onRecolor={(color) => recolorGroup(kind, color)}
+        onRemove={() => removeEmptyGroup(kind, active)} />
+    );
+  };
+
+  // The AND/OR tools show the shape and color they will paint.
+  const groupToolIcon = (id: EditorTool) => {
+    const kind: GroupKind | null = id === 'yellowWall' || id === 'yellowButton' ? 'and'
+      : id === 'redWall' || id === 'redButton' ? 'or' : null;
+    if (!kind) return null;
+    const part = id === 'yellowWall' || id === 'redWall' ? 'wall' : kind;
+    return <span className={`group-icon ${part}`} aria-hidden="true"
+      style={{ background: GROUP_PALETTES[activeColor(kind)].wall.fill }} />;
+  };
 
   const hotkeyBadge = (id: EditorTool) => {
     const hotkey = TOOL_HOTKEYS[id];
@@ -1118,7 +1239,7 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
             className={`tool-btn ${selectedTool === id ? 'active' : ''}`}
             onClick={() => selectTool(id)}
             title={`단축키: ${hotkeyTitle(TOOL_HOTKEYS[id]!)}`}>
-            <span className={`tool-emoji ${id === 'removeGround' ? 'ground-remove-icon' : ''}`}>{m.emoji}</span>{m.label}{hotkeyBadge(id)}
+            {groupToolIcon(id) ?? <span className={`tool-emoji ${id === 'removeGround' ? 'ground-remove-icon' : ''}`}>{m.emoji}</span>}{m.label}{hotkeyBadge(id)}
           </button>
         );
       })}
@@ -1221,6 +1342,7 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
             {objectGroups.map((group) => (
               <div className="tool-group" key={group.label ?? 'snow-tools'}>
                 {group.label && <div className="tool-group-label">{group.label}</div>}
+                {group.kind && renderGroupPicker(group.kind)}
                 {group.subgroups ? (
                   <div className="tool-subgroups">
                     {group.subgroups.map((subgroup) => (
@@ -1255,7 +1377,7 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
                   <button key={m}
                     aria-pressed={buttonMassChoice === m}
                     title={m === 1 ? '무엇이든 올라가면 눌림' : `크기 ${m} 이상이 올라가야 눌림`}
-                    style={{flex:1,padding:'3px 0',fontSize:13,fontWeight:700,background:buttonMassChoice===m?(selectedTool==='keyTile'?'#2f9e57':selectedTool==='redButton'?'#b23a52':'#c99a1e'):'var(--surface)',color:buttonMassChoice===m?'#fff':'var(--text)',border:`1px solid ${buttonMassChoice===m?'transparent':'var(--border-strong)'}`,borderRadius:4,cursor:'pointer'}}
+                    style={{flex:1,padding:'3px 0',fontSize:13,fontWeight:700,background:buttonMassChoice===m?(toolGroup===undefined?'#2f9e57':GROUP_PALETTES[toolGroup].badge.on):'var(--surface)',color:buttonMassChoice===m?(toolGroup===undefined?'#fff':GROUP_PALETTES[toolGroup].badge.onText):'var(--text)',border:`1px solid ${buttonMassChoice===m?'transparent':'var(--border-strong)'}`,borderRadius:4,cursor:'pointer'}}
                     onClick={() => setButtonMassChoice(m)}>
                     {m}
                   </button>
@@ -1276,6 +1398,11 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
                 ))}
               </div>
             </div>
+          )}
+          {CYCLE_TOOLS.includes(selectedTool) && (
+            <p className="cycle-hint">
+              놓인 블럭을 클릭하면 {selectedTool === 'tree' ? '높이가 1~3으로' : selectedTool === 'triangle' || selectedTool === 'laser' ? '방향이' : '요구 질량이'} 바뀝니다
+            </p>
           )}
         </section>
 

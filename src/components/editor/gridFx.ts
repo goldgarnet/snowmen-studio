@@ -1,6 +1,6 @@
-import type { Direction, Level } from '../../types';
+import type { Direction, Level, Tile } from '../../types';
 import type { TurnFramePhase } from '../../engine/turn';
-import { redWallsSolid, yellowWallsSolid } from '../../engine/helpers';
+import { closedWallJudge } from '../../engine/helpers';
 
 // 충돌·부서짐·크기 변화 같은 "사건" 연출 (2026-11-30 사용자 요청).
 //
@@ -123,12 +123,11 @@ function key(row: number, col: number): string {
   return `${row},${col}`;
 }
 
-function cellBlocked(level: Level, row: number, col: number, yellowSolid: boolean, redSolid: boolean): boolean {
+function cellBlocked(level: Level, row: number, col: number, closed: (tile: Tile) => boolean): boolean {
   if (row < 0 || col < 0 || row >= level.height || col >= level.width) return true;
   const tile = level.tiles[row][col];
   if (tile.isVoid || tile.triangle) return true;
-  if (tile.isYellowWall && yellowSolid) return true;
-  if (tile.isRedWall && redSolid) return true;
+  if (closed(tile)) return true;
   return !!level.objects[row][col];
 }
 
@@ -183,8 +182,7 @@ export function runGridFx(ctx: FxContext): void {
 
   // ── 2. 굴림 충돌: 방금까지 움직이던 눈이 이번 프레임에 멈췄고 앞이 막혔다 →
   //       멈춘 공은 부딪힌 쪽으로 찌그러졌다 펴지고, 맞은 물체는 작게 흔들린다.
-  const yellowSolid = yellowWallsSolid(level);
-  const redSolid = redWallsSolid(level);
+  const closed = closedWallJudge(level);
   for (const [id, info] of next) {
     const recent = recentMoves.get(id);
     if (!recent || movedNow.has(id)) continue;
@@ -195,7 +193,7 @@ export function runGridFx(ctx: FxContext): void {
     if (info.type !== 'snowball') continue;
     const aheadRow = info.row + recent.dr;
     const aheadCol = info.col + recent.dc;
-    if (!cellBlocked(level, aheadRow, aheadCol, yellowSolid, redSolid)) continue;
+    if (!cellBlocked(level, aheadRow, aheadCol, closed)) continue;
     const element = findElement(stack, id);
     if (element) {
       const body = inner(element);
