@@ -886,16 +886,29 @@ function ButtonMassText({ mass, color, size }: { mass: number; color: string; si
 // A square with the goal's star: its shape says which thing it switches on. The star is
 // plump so that the required mass fits inside it. An old green+yellow cell passes no mass:
 // the yellow button drawn on top shows it.
+function GreenButtonFace() {
+  return (
+    <>
+      <rect x="8.5" y="8.5" width="23" height="23" rx="3.5" fill="#3fbf6a" stroke="#268a48" strokeWidth="1.8" opacity="0.95" />
+      <polygon points="20.0,10.1 23.9,15.3 30.1,17.4 26.4,22.8 26.2,29.3 20.0,27.4 13.8,29.3 13.6,22.8 9.9,17.4 16.1,15.3"
+        fill="#eafff0" stroke="#eafff0" strokeWidth="1" strokeLinejoin="round" />
+    </>
+  );
+}
+
 function GreenButtonOverlay({ size, mass }: { size: number; mass: number | null }) {
   return (
     <svg className="tile-overlay" width={size} height={size} viewBox="0 0 40 40">
       <rect x="6" y="6" width="28" height="28" rx="4.5" fill="none" stroke="#2f9e57" strokeWidth="1.2" strokeDasharray="2.5 2.5" opacity="0.7" />
-      <rect x="8.5" y="8.5" width="23" height="23" rx="3.5" fill="#3fbf6a" stroke="#268a48" strokeWidth="1.8" opacity="0.95" />
-      <polygon points="20.0,10.1 23.9,15.3 30.1,17.4 26.4,22.8 26.2,29.3 20.0,27.4 13.8,29.3 13.6,22.8 9.9,17.4 16.1,15.3"
-        fill="#eafff0" stroke="#eafff0" strokeWidth="1" strokeLinejoin="round" />
+      <GreenButtonFace />
       {mass != null && <ButtonMassText mass={mass} color="#14532b" size={size} />}
     </svg>
   );
+}
+
+/** The green button without its cell, for the editor's toolbar. */
+export function GreenButtonIcon({ size }: { size: number }) {
+  return <svg width={size} height={size} viewBox="7 7 26 26" aria-hidden="true"><GreenButtonFace /></svg>;
 }
 
 // AND button (round): pressing all of one color removes every AND wall of that color.

@@ -11,7 +11,7 @@ import GroupPicker from './GroupPicker';
 import { GROUP_PALETTES } from './groupPalette';
 import { isPlayerInLaserBeam } from '../../engine/turn';
 import { brushRefusal, cellConflicts } from '../../utils/tileRules';
-import Grid from './Grid';
+import Grid, { GreenButtonIcon } from './Grid';
 import './Editor.css';
 
 export type EditorTool =
@@ -60,8 +60,9 @@ const OBJECT_TOOLS: EditorTool[] = ['player', 'snowballLarge', 'snowballSmall', 
 // edge and would intercept ordinary tile editing near cell borders. Existing
 // edge arches remain right-clickable in Grid regardless of the selected tool.
 const EDGE_TOOLS: EditorTool[] = ['edgeArch1', 'edgeArch2'];
-// Clicking a block already placed by one of these tools advances its direction / number.
-const CYCLE_TOOLS: EditorTool[] = ['triangle', 'laser', 'tree', 'keyTile', 'yellowButton', 'redButton'];
+
+// Tools with their own settings (direction, height, required mass).
+const OPTION_TOOLS: EditorTool[] = ['triangle', 'laser', 'tree', 'keyTile', 'yellowButton', 'redButton'];
 
 // Tool shortcuts follow the editor's top-to-bottom, left-to-right layout. Use
 // KeyboardEvent.code below so they work even while a Korean IME is active.
@@ -1106,7 +1107,7 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     snowman3: { label: '크기 3', emoji: '⛄' },
     triangle: { label: '삼각 벽', emoji: '◢' },
     yellowWall: { label: '벽', emoji: '🟨' },
-    keyTile: { label: '초록 버튼', emoji: '❇️' },
+    keyTile: { label: '초록 버튼', emoji: '🟢' },
     yellowButton: { label: '버튼', emoji: '🟡' },
     redWall: { label: '벽', emoji: '🟥' },
     redButton: { label: '버튼', emoji: '🛑' },
@@ -1146,10 +1147,59 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     },
     { label: '장애물', tools: ['wall', 'tree', 'triangle', 'block'], columns: 2 },
     { label: '터널', tools: ['columnTunnel', 'rowTunnel'] },
-    { label: 'AND · 같은 색을 모두 눌러야 열림', tools: ['yellowWall', 'yellowButton'], kind: 'and' },
-    { label: 'OR · 같은 색 하나만 눌러도 열림', tools: ['redWall', 'redButton'], kind: 'or' },
+    { label: 'AND', tools: ['yellowWall', 'yellowButton'], kind: 'and' },
+    { label: 'OR', tools: ['redWall', 'redButton'], kind: 'or' },
     { label: '특수', tools: ['keyTile', 'laser', 'soulSwap'], columns: 2 },
   ];
+
+  // The selected tool's own settings, shown right under the row that holds the tool.
+  const renderToolOptions = () => (
+    <div className="tool-options" key="options">
+      {selectedTool === 'triangle' && renderTriangleDirectionControl()}
+      {selectedTool === 'tree' && (
+        <div className="tree-height-input">
+          <label>
+            높이:
+            <input type="number" min={1} max={31} step={1} value={treeHeight}
+              onChange={(e) => {
+                const nextHeight = Number(e.target.value);
+                if (Number.isFinite(nextHeight)) setTreeHeight(Math.min(31, Math.max(1, Math.round(nextHeight))));
+              }} />
+          </label>
+        </div>
+      )}
+      {(selectedTool === 'keyTile' || selectedTool === 'yellowButton' || selectedTool === 'redButton') && (
+        <div className="tree-height-input">
+          <span style={{fontSize:12,color:'var(--text-dim)',marginBottom:4,display:'block'}}>요구 질량</span>
+          <div style={{display:'flex',gap:4}} role="group" aria-label="버튼 요구 질량">
+            {([1, 2, 3] as const).map((m) => (
+              <button key={m}
+                aria-pressed={buttonMassChoice === m}
+                title={m === 1 ? '무엇이든 올라가면 눌림' : `크기 ${m} 이상이 올라가야 눌림`}
+                style={{flex:1,padding:'3px 0',fontSize:13,fontWeight:700,background:buttonMassChoice===m?(toolGroup===undefined?'#2f9e57':GROUP_PALETTES[toolGroup].badge.on):'var(--surface)',color:buttonMassChoice===m?(toolGroup===undefined?'#fff':GROUP_PALETTES[toolGroup].badge.onText):'var(--text)',border:`1px solid ${buttonMassChoice===m?'transparent':'var(--border-strong)'}`,borderRadius:4,cursor:'pointer'}}
+                onClick={() => setButtonMassChoice(m)}>
+                {m}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {selectedTool === 'laser' && (
+        <div className="tree-height-input">
+          <span style={{fontSize:12,color:'var(--text-dim)',marginBottom:4,display:'block'}}>발사 방향</span>
+          <div style={{display:'flex',gap:4}}>
+            {(['left','right','up','down'] as const).map(d => (
+              <button key={d}
+                style={{flex:1,padding:'3px 0',fontSize:13,background:laserDir===d?'#c03020':'var(--surface)',color:laserDir===d?'#fff':'var(--text)',border:`1px solid ${laserDir===d?'transparent':'var(--border-strong)'}`,borderRadius:4,cursor:'pointer'}}
+                onClick={() => setLaserDir(d)}>
+                {d==='left'?'←':d==='right'?'→':d==='up'?'↑':'↓'}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 
   const addGroup = (kind: GroupKind) => {
     const color = freeColor([...groups.and, ...groups.or]);
@@ -1198,8 +1248,9 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     );
   };
 
-  // The AND/OR tools show the shape and color they will paint.
-  const groupToolIcon = (id: EditorTool) => {
+  // The button and AND/OR wall tools show the shape and color they will paint.
+  const paintedToolIcon = (id: EditorTool) => {
+    if (id === 'keyTile') return <GreenButtonIcon size={19} />;
     const kind: GroupKind | null = id === 'yellowWall' || id === 'yellowButton' ? 'and'
       : id === 'redWall' || id === 'redButton' ? 'or' : null;
     if (!kind) return null;
@@ -1217,34 +1268,41 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     );
   };
 
-  const renderToolRow = (ids: EditorTool[], columns = ids.length) => (
-    <div className="tool-row" style={{ display: 'grid', gridTemplateColumns: `repeat(${columns}, 1fr)`, gap: 6 }}>
-      {ids.map((id) => {
-        if (id === 'edgeArch1' || id === 'edgeArch2') {
-          return (
-            <button key={id}
-              className={`tool-btn ${selectedTool === id ? 'active' : ''}`}
-              onClick={() => selectTool(id)}
-              title={`단축키: ${hotkeyTitle(TOOL_HOTKEYS[id]!)}`}>
-              <span className={`tool-emoji arch-tool-icon ${id === 'edgeArch2' ? 'arch-tool-icon-tall' : ''}`}>
-                🏛️{id === 'edgeArch2' && <span>🏛️</span>}
-              </span>
-              {id === 'edgeArch1' ? '높이 1' : '높이 2'}{hotkeyBadge(id)}
-            </button>
-          );
-        }
-        const m = TOOL_META[id];
-        return (
-          <button key={id}
-            className={`tool-btn ${selectedTool === id ? 'active' : ''}`}
-            onClick={() => selectTool(id)}
-            title={`단축키: ${hotkeyTitle(TOOL_HOTKEYS[id]!)}`}>
-            {groupToolIcon(id) ?? <span className={`tool-emoji ${id === 'removeGround' ? 'ground-remove-icon' : ''}`}>{m.emoji}</span>}{m.label}{hotkeyBadge(id)}
-          </button>
-        );
-      })}
-    </div>
-  );
+  const renderToolButton = (id: EditorTool) => {
+    if (id === 'edgeArch1' || id === 'edgeArch2') {
+      return (
+        <button key={id}
+          className={`tool-btn ${selectedTool === id ? 'active' : ''}`}
+          onClick={() => selectTool(id)}
+          title={`단축키: ${hotkeyTitle(TOOL_HOTKEYS[id]!)}`}>
+          <span className={`tool-emoji arch-tool-icon ${id === 'edgeArch2' ? 'arch-tool-icon-tall' : ''}`}>
+            🏛️{id === 'edgeArch2' && <span>🏛️</span>}
+          </span>
+          {id === 'edgeArch1' ? '높이 1' : '높이 2'}{hotkeyBadge(id)}
+        </button>
+      );
+    }
+    const m = TOOL_META[id];
+    return (
+      <button key={id}
+        className={`tool-btn ${selectedTool === id ? 'active' : ''}`}
+        onClick={() => selectTool(id)}
+        title={`단축키: ${hotkeyTitle(TOOL_HOTKEYS[id]!)}`}>
+        {paintedToolIcon(id) ?? <span className={`tool-emoji ${id === 'removeGround' ? 'ground-remove-icon' : ''}`}>{m.emoji}</span>}{m.label}{hotkeyBadge(id)}
+      </button>
+    );
+  };
+
+  const renderToolRow = (ids: EditorTool[], columns = ids.length) => {
+    const selected = OPTION_TOOLS.includes(selectedTool) ? ids.indexOf(selectedTool) : -1;
+    const rowEnd = selected < 0 ? -1 : Math.min(ids.length, (Math.floor(selected / columns) + 1) * columns);
+    const buttons = ids.map(renderToolButton);
+    return (
+      <div className="tool-row" style={{ display: 'grid', gridTemplateColumns: `repeat(${columns}, 1fr)`, gap: 6 }}>
+        {rowEnd < 0 ? buttons : [...buttons.slice(0, rowEnd), renderToolOptions(), ...buttons.slice(rowEnd)]}
+      </div>
+    );
+  };
 
   const renderTriangleDirectionControl = () => (
     <div className="triangle-direction-control">
@@ -1353,57 +1411,9 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
                     ))}
                   </div>
                 ) : renderToolRow(group.tools!, group.columns)}
-                {group.label === '장애물' && selectedTool === 'triangle' && renderTriangleDirectionControl()}
               </div>
             ))}
           </div>
-          {selectedTool === 'tree' && (
-            <div className="tree-height-input">
-              <label>
-                높이:
-                <input type="number" min={1} max={31} step={1} value={treeHeight}
-                  onChange={(e) => {
-                    const nextHeight = Number(e.target.value);
-                    if (Number.isFinite(nextHeight)) setTreeHeight(Math.min(31, Math.max(1, Math.round(nextHeight))));
-                  }} />
-              </label>
-            </div>
-          )}
-          {(selectedTool === 'keyTile' || selectedTool === 'yellowButton' || selectedTool === 'redButton') && (
-            <div className="tree-height-input">
-              <span style={{fontSize:12,color:'var(--text-dim)',marginBottom:4,display:'block'}}>요구 질량 (이만큼 무거운 것이 올라가야 눌림)</span>
-              <div style={{display:'flex',gap:4}} role="group" aria-label="버튼 요구 질량">
-                {([1, 2, 3] as const).map((m) => (
-                  <button key={m}
-                    aria-pressed={buttonMassChoice === m}
-                    title={m === 1 ? '무엇이든 올라가면 눌림' : `크기 ${m} 이상이 올라가야 눌림`}
-                    style={{flex:1,padding:'3px 0',fontSize:13,fontWeight:700,background:buttonMassChoice===m?(toolGroup===undefined?'#2f9e57':GROUP_PALETTES[toolGroup].badge.on):'var(--surface)',color:buttonMassChoice===m?(toolGroup===undefined?'#fff':GROUP_PALETTES[toolGroup].badge.onText):'var(--text)',border:`1px solid ${buttonMassChoice===m?'transparent':'var(--border-strong)'}`,borderRadius:4,cursor:'pointer'}}
-                    onClick={() => setButtonMassChoice(m)}>
-                    {m}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          {selectedTool === 'laser' && (
-            <div className="tree-height-input">
-              <span style={{fontSize:12,color:'#aaa',marginBottom:4,display:'block'}}>발사 방향</span>
-              <div style={{display:'flex',gap:4}}>
-                {(['left','right','up','down'] as const).map(d => (
-                  <button key={d}
-                    style={{flex:1,padding:'3px 0',fontSize:13,background:laserDir===d?'#c03020':'transparent',color:laserDir===d?'#fff':'#ccc',border:'1px solid #555',borderRadius:4,cursor:'pointer'}}
-                    onClick={() => setLaserDir(d)}>
-                    {d==='left'?'←':d==='right'?'→':d==='up'?'↑':'↓'}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          {CYCLE_TOOLS.includes(selectedTool) && (
-            <p className="cycle-hint">
-              놓인 블럭을 클릭하면 {selectedTool === 'tree' ? '높이가 1~3으로' : selectedTool === 'triangle' || selectedTool === 'laser' ? '방향이' : '요구 질량이'} 바뀝니다
-            </p>
-          )}
         </section>
 
         <section className="editor-section">

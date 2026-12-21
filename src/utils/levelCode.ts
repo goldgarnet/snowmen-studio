@@ -74,7 +74,7 @@ const RED_WALL_CODE = 0;
 // row-major order, a cell's button (part 0) before its wall (part 1). Entries out of range,
 // on a void cell, or for a part the cell does not have are skipped when reading. A map with
 // only yellow AND and red OR has no such section and encodes byte-for-byte like before.
-// Decoders that do not know it (the game, adventure) stop before it and read every AND
+// Decoders from before 2026-12-21 (including a published game not yet rebuilt) stop before it and read every AND
 // group as one yellow group and every OR group as one red group.
 const GROUP_MAGIC = 0b0011; // 4 bits
 
