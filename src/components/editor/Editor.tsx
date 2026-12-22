@@ -11,6 +11,7 @@ import GroupPicker from './GroupPicker';
 import { GROUP_PALETTES } from './groupPalette';
 import { isPlayerInLaserBeam } from '../../engine/turn';
 import { brushRefusal, cellConflicts } from '../../utils/tileRules';
+import { continueResize, type ResizeSession } from '../../utils/resize';
 import Grid, { GreenButtonIcon } from './Grid';
 import './Editor.css';
 
@@ -230,6 +231,7 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     if (placeMsgTimerRef.current !== null) window.clearTimeout(placeMsgTimerRef.current);
     placeMsgTimerRef.current = window.setTimeout(() => setPlaceMsg(null), 2200);
   };
+  // The board painted so far by the current press-and-drag; null until its first real edit.
   const dragLevelRef = useRef<Level | null>(null);
 
   // Cells that break the same-cell rules — they come from older maps or imported codes,
@@ -250,6 +252,22 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
   const conflictSignature = [...new Set(conflicts.map(({ message }) => message))].sort().join('|');
   const [dismissedConflicts, setDismissedConflicts] = useState<string | null>(null);
 
+  // Selected cells (used by the 'select' tool). Whatever changes the map size must drop the
+  // cells that no longer exist.
+  const [selection, setSelection] = useState<Set<string>>(new Set());
+  const clampSelectionToBounds = useCallback((width: number, height: number) => {
+    setSelection((sel) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const k of sel) {
+        const [r, c] = k.split(',').map(Number);
+        if (r < height && c < width) next.add(k);
+        else changed = true;
+      }
+      return changed ? next : sel;
+    });
+  }, []);
+
   // === Undo / redo stacks ===
   const [undoStack, setUndoStack] = useState<Level[]>(initialSession?.undo ?? []);
   const [redoStack, setRedoStack] = useState<Level[]>(initialSession?.redo ?? []);
@@ -264,15 +282,17 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     const prev = undoStack[undoStack.length - 1];
     setUndoStack((s) => s.slice(0, -1));
     setRedoStack((r) => [...r, cloneLevel(level)]);
+    clampSelectionToBounds(prev.width, prev.height);
     setLevel(prev);
-  }, [level, setLevel, undoStack]);
+  }, [clampSelectionToBounds, level, setLevel, undoStack]);
   const redo = useCallback(() => {
     if (redoStack.length === 0) return;
     const next = redoStack[redoStack.length - 1];
     setRedoStack((r) => r.slice(0, -1));
     setUndoStack((s) => [...s, cloneLevel(level)]);
+    clampSelectionToBounds(next.width, next.height);
     setLevel(next);
-  }, [level, redoStack, setLevel]);
+  }, [clampSelectionToBounds, level, redoStack, setLevel]);
 
   useEffect(() => {
     onHistoryChange?.({ canUndo: undoStack.length > 0, canRedo: redoStack.length > 0 });
@@ -282,8 +302,7 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     onSessionChange?.({ undo: undoStack, redo: redoStack, tool: selectedTool, groups: groupState });
   }, [groupState, onSessionChange, redoStack, selectedTool, undoStack]);
 
-  // === Selection / move state (used by the 'select' tool) ===
-  const [selection, setSelection] = useState<Set<string>>(new Set());
+  // === Move state (used by the 'select' tool) ===
   const [drag, setDrag] = useState<DragState | null>(null);
   const pendingToggleRef = useRef<Pos | null>(null);
 
@@ -297,19 +316,6 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     }
     setDrag(null);
   }, [selectedTool]);
-
-  const clampSelectionToBounds = useCallback((width: number, height: number) => {
-    setSelection((sel) => {
-      let changed = false;
-      const next = new Set<string>();
-      for (const k of sel) {
-        const [r, c] = k.split(',').map(Number);
-        if (r < height && c < width) next.add(k);
-        else changed = true;
-      }
-      return changed ? next : sel;
-    });
-  }, []);
 
   const clearSelection = useCallback(() => {
     pendingToggleRef.current = null;
@@ -546,6 +552,7 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
   // local state so the field can be cleared/partially typed, but only actually resize on
   // a valid dimension, and snap the field back on blur.
   const DIM_MIN = 1, DIM_MAX = 30;
+  const resizeSessionRef = useRef<ResizeSession | null>(null);
   const handleWidthChange = (raw: string) => {
     setWidthInput(raw);
     const n = parseInt(raw, 10);
@@ -557,10 +564,12 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     if (!isNaN(n) && n >= DIM_MIN && n <= DIM_MAX) resizeMap(level.width, n);
   };
   const handleWidthBlur = () => {
+    resizeSessionRef.current = null;
     const n = parseInt(widthInput, 10);
     if (isNaN(n) || n < DIM_MIN || n > DIM_MAX) setWidthInput(level.width.toString());
   };
   const handleHeightBlur = () => {
+    resizeSessionRef.current = null;
     const n = parseInt(heightInput, 10);
     if (isNaN(n) || n < DIM_MIN || n > DIM_MAX) setHeightInput(level.height.toString());
   };
@@ -603,9 +612,12 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
       return;
     }
     cycledCellRef.current = null;
+    // A refused click leaves no board of its own, so a drag that follows it must start from
+    // the current one — not from what an earlier drag left here.
+    dragLevelRef.current = null;
     if (cycleCell(row, col)) return;
     const newLevel = cloneLevel(level);
-    applyTool(newLevel, row, col, selectedTool);
+    if (!applyTool(newLevel, row, col, selectedTool)) return;
     if (refusesPlayerInBeam(newLevel, level)) return;
     pushUndo();
     if (DRAG_TOOLS.includes(selectedTool)) {
@@ -623,8 +635,9 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     if (cycledCellRef.current?.r === row && cycledCellRef.current.c === col) return;
     const base = dragLevelRef.current ?? level;
     const newLevel = cloneLevel(base);
-    applyTool(newLevel, row, col, selectedTool);
+    if (!applyTool(newLevel, row, col, selectedTool)) return;
     if (refusesPlayerInBeam(newLevel, base)) return;
+    if (dragLevelRef.current === null) pushUndo(); // the click was refused: the drag is the undo step
     dragLevelRef.current = newLevel;
     setLevel(newLevel);
   };
@@ -635,7 +648,7 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
   const eraseCell = (row: number, col: number) => {
     const base = eraseDragRef.current ?? level;
     const newLevel = cloneLevel(base);
-    applyTool(newLevel, row, col, 'eraser');
+    if (!applyTool(newLevel, row, col, 'eraser')) return;
     if (refusesPlayerInBeam(newLevel, base)) return;
     if (eraseDragRef.current === null) pushUndo(); // one undo step per right-drag
     eraseDragRef.current = newLevel;
@@ -717,13 +730,15 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     if (!moved) tile.buttonMass = buttonMassChoice > 1 ? buttonMassChoice : undefined;
   };
 
-  const applyTool = (lv: Level, row: number, col: number, tool: EditorTool) => {
+  // Mutates `lv`. Returns false when the tool may not touch this cell (nothing changed), so
+  // the caller records no undo step and keeps the redo history.
+  const applyTool = (lv: Level, row: number, col: number, tool: EditorTool): boolean => {
     const tile = lv.tiles[row][col];
 
     // Removed ground is deliberately inert. Restore it (or right-click it) before
     // painting terrain or placing an object, so invisible authored data cannot hide
     // inside the board mask.
-    if (tile.isVoid && tool !== 'removeGround' && tool !== 'restoreGround') return;
+    if (tile.isVoid && tool !== 'removeGround' && tool !== 'restoreGround') return false;
 
     // Same-cell rules (tileRules.ts): a brush that would make a forbidden pair — a button
     // with a crack or hole, a triangle with a yellow/red button or wall, red with red or
@@ -731,7 +746,7 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     const refusal = brushRefusal(tile, tool);
     if (refusal) {
       showPlaceMsg(refusal);
-      return;
+      return false;
     }
 
     // Placing an object clears a hole in that cell (no objects on holes).
@@ -937,39 +952,22 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
         // Note: edge arches are erased via handleEdgeClick when clicking edges.
         break;
     }
+    return true;
   };
 
   const resizeMap = (newWidth: number, newHeight: number) => {
     // Clamp to the valid map range: 1..30.
     const w = Math.max(1, Math.min(30, newWidth));
     const h = Math.max(1, Math.min(30, newHeight));
-    pushUndo();
-    const newLevel: Level = {
-      width: w,
-      height: h,
-      sunDirection: level.sunDirection,
-      hasShadow: level.hasShadow,
-      soulSwapEnabled: level.soulSwapEnabled,
-      tiles: [],
-      objects: [],
-    };
-    for (let r = 0; r < h; r++) {
-      newLevel.tiles.push([]);
-      newLevel.objects.push([]);
-      for (let c = 0; c < w; c++) {
-        if (r < level.height && c < level.width) {
-          newLevel.tiles[r].push({ ...level.tiles[r][c] });
-          newLevel.objects[r].push(level.objects[r][c] ? { ...level.objects[r][c]! } : null);
-        } else {
-          newLevel.tiles[r].push(createDefaultTile());
-          newLevel.objects[r].push(null);
-        }
-      }
-    }
+    if (w === level.width && h === level.height) return;
+    const session = continueResize(resizeSessionRef.current, level, w, h);
+    // One undo step for the whole visit to the field, not one per digit.
+    if (session.base === level) pushUndo();
+    resizeSessionRef.current = session;
     setWidthInput(w.toString());
     setHeightInput(h.toString());
     clampSelectionToBounds(w, h);
-    setLevel(newLevel);
+    setLevel(session.result);
   };
 
   const resetMap = useCallback(() => {
