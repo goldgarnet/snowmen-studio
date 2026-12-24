@@ -18,8 +18,11 @@ export interface CommandOutcome {
   repeat: boolean;
 }
 
-const HOLD_DELAY_MS = 190;
+/** 첫 걸음이 거의 끝나는 때다. 이보다 늦으면 첫 칸에서 한 번 멎었다가 다시 걷는다. */
+const HOLD_DELAY_MS = 165;
 const MIN_REPEAT_GAP_MS = 70;
+/** 앞 수의 연출이 끝났는지 이 간격으로 본다. 늦게 알수록 걸음이 칸마다 주춤한다. */
+const WATCH_MS = 4;
 const UNDO_HOLD_DELAY_MS = 300;
 const UNDO_REPEAT_MS = [130, 110, 90, 75, 60];
 
@@ -100,7 +103,7 @@ export function useHeldInput(options: HeldInputOptions): HeldInput {
       }
       // 앞 수의 연출이 다 보일 때까지 기다린다 — 누르고 있는 동안은 연출과 같은 박자로 걷는다.
       if (optionsRef.current.pending() > 0) {
-        schedule(16);
+        schedule(WATCH_MS);
         return;
       }
       const gap = Math.max(MIN_REPEAT_GAP_MS, optionsRef.current.repeatGapMs());
@@ -110,7 +113,7 @@ export function useHeldInput(options: HeldInputOptions): HeldInput {
         return;
       }
       fire(top);
-      schedule(16);
+      schedule(WATCH_MS);
     };
     undoTickRef.current = () => {
       const undo = undoRef.current;

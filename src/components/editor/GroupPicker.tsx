@@ -19,26 +19,37 @@ export default function GroupPicker({ kind, groups, active, count, onSelect, onA
   const taken = [...groups.and, ...groups.or];
   const full = taken.length >= GROUP_COLOR_COUNT;
   const rule = kind === 'and' ? 'AND' : 'OR';
-  const icon = (color: number, shape: string) => (
-    <span className={`group-icon ${shape}`} style={{ background: GROUP_PALETTES[color].wall.fill }} aria-hidden="true" />
-  );
+  const swatch = (color: number) => {
+    const { fill, edge } = GROUP_PALETTES[color].wall;
+    return (
+      <svg className="group-swatch" viewBox="0 0 24 24" aria-hidden="true">
+        {kind === 'and'
+          ? <circle cx="12" cy="12" r="9.5" fill={fill} stroke={edge} strokeWidth="2" />
+          : <path d="M7 3h10l5 9-5 9H7l-5-9Z" fill={fill} stroke={edge} strokeWidth="2" strokeLinejoin="round" />}
+      </svg>
+    );
+  };
   return (
-    <div className="group-picker">
-      <div className="group-chips" role="group" aria-label={`${rule} 그룹`}>
-        {groups[kind].map((color) => (
-          <button key={color} type="button" className={color === active ? 'active' : ''} aria-pressed={color === active}
-            aria-label={`${GROUP_COLOR_NAMES[color]} ${rule} 그룹`} title={`${GROUP_COLOR_NAMES[color]} 그룹`}
-            onClick={() => onSelect(color)}>{icon(color, kind)}</button>
-        ))}
-        <button type="button" className="group-add" onClick={onAdd} disabled={full}
-          title={full ? `그룹은 AND와 OR을 합쳐 ${GROUP_COLOR_COUNT}개까지입니다` : '새 그룹 (안 쓴 색이 자동으로 정해집니다)'}>+ 그룹</button>
-      </div>
-      <div className="group-info">
-        <span>{GROUP_COLOR_NAMES[active]} · 버튼 {count.buttons} · 벽 {count.walls}</span>
-        {count.buttons + count.walls === 0 && groups[kind].length > 1 && (
-          <button type="button" onClick={onRemove}>삭제</button>
-        )}
-        <button type="button" aria-expanded={picking} onClick={() => setPicking(!picking)}>색 바꾸기</button>
+    <>
+      <div className="group-picker">
+        <div className="group-chips" role="group" aria-label={`${rule} 그룹`}>
+          {groups[kind].map((color) => (
+            <button key={color} type="button" className={color === active ? 'active' : ''} aria-pressed={color === active}
+              aria-label={`${GROUP_COLOR_NAMES[color]} ${rule} 그룹`} title={`${GROUP_COLOR_NAMES[color]} 그룹`}
+              onClick={() => onSelect(color)}>{swatch(color)}</button>
+          ))}
+          <button type="button" className="group-add" onClick={onAdd} disabled={full} aria-label="새 그룹"
+            title={full ? `그룹은 AND와 OR을 합쳐 ${GROUP_COLOR_COUNT}개까지입니다` : '새 색 그룹 추가'}>+</button>
+        </div>
+        <div className="group-info">
+          <span>{GROUP_COLOR_NAMES[active]} · 버튼 {count.buttons} 벽 {count.walls}</span>
+          <span className="group-actions">
+            <button type="button" aria-expanded={picking} onClick={() => setPicking(!picking)}>색 바꾸기</button>
+            {count.buttons + count.walls === 0 && groups[kind].length > 1 && (
+              <button type="button" onClick={onRemove}>삭제</button>
+            )}
+          </span>
+        </div>
       </div>
       {picking && (
         <div className="group-colors" role="group" aria-label={`${GROUP_COLOR_NAMES[active]} ${rule} 그룹의 색`}>
@@ -49,12 +60,12 @@ export default function GroupPicker({ kind, groups, active, count, onSelect, onA
                 aria-label={other ? `${name} (다른 그룹과 색을 맞바꿈)` : name}
                 title={other ? `${name} — 쓰고 있는 그룹과 색을 맞바꿉니다` : name}
                 onClick={() => { onRecolor(color); setPicking(false); }}>
-                {icon(color, 'swatch')}{other && <span className="group-swap" aria-hidden="true">⇄</span>}
+                {swatch(color)}{other && <span className="group-swap" aria-hidden="true">⇄</span>}
               </button>
             );
           })}
         </div>
       )}
-    </div>
+    </>
   );
 }

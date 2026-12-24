@@ -1,11 +1,11 @@
 import { useEffect, useCallback, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { GameState, Direction } from '../../types';
+import { GameState } from '../../types';
 import { executeTurn, executeSkipTurn, cycleSoul, isLevelCleared } from '../../engine/turn';
 import { ANIMATION_SPEED_STEP, MAX_ANIMATION_SPEED, MIN_ANIMATION_SPEED } from '../../utils/animation';
-import { soulChangedBody } from '../../utils/level';
+import { nameSwappedBodies, soulChangedBody } from '../../utils/level';
 import Grid from './Grid';
-import { blockedMoveDirection, makeFxCue, type GridFxCue } from './gridFx';
-import { useTurnPlayback, type PlaybackStep } from './useTurnPlayback';
+import { makeFxCue, type GridFxCue } from './gridFx';
+import { atOnce, playbackOf, useTurnPlayback } from './useTurnPlayback';
 import { useHeldInput, playKeyCommand, type CommandOutcome, type PlayCommand } from './useHeldInput';
 import { loadAnimationPrefs, saveAnimationPrefs } from './playPrefs';
 import './Simulator.css';
@@ -97,11 +97,12 @@ export default function Simulator({ gameState, setGameState, onBack, backLabel =
     // M: 다음 눈사람으로 영혼 순환. 턴이 흐르지 않는다(녹기·레이저 없음). 목표 위 몸으로 가면 바로 클리어.
     if (cmd === 'soul') {
       if (!current.level.soulSwapEnabled) return STOP;
-      const level = cycleSoul(current.level);
-      if (!level) return STOP;
+      const swapped = cycleSoul(current.level);
+      if (!swapped) return STOP;
+      const level = nameSwappedBodies(current.level, swapped);
       const next: GameState = { ...current, level, status: isLevelCleared(level) ? 'cleared' : current.status };
       logicalRef.current = next;
-      enqueue([{ display: next, cue: null, phase: null }]);
+      enqueue(atOnce(next, animationEnabled ? makeFxCue('turn-end') : null));
       return STOP;
     }
 
@@ -113,19 +114,11 @@ export default function Simulator({ gameState, setGameState, onBack, backLabel =
       history: [...current.history, current.level],
     };
     logicalRef.current = next;
-    const bump: Direction | null = cmd === 'wait' ? null : blockedMoveDirection(current.level, result.level, cmd);
-    const hasMovement = result.frames.some((frame) => frame.phase === 'movement');
-    if (animationEnabled && hasMovement) {
-      const last = result.frames.length - 1;
-      enqueue(result.frames.map((frame, index): PlaybackStep<GameState> => ({
-        display: { level: frame.level, status: index === last ? next.status : 'playing', turnCount: next.turnCount, history: next.history },
-        cue: makeFxCue(frame.phase, index === 0 ? bump : null),
-        phase: frame.phase,
-      })));
-    } else {
-      // 대기 턴처럼 움직임이 없는 턴도 녹기·크기 변화 연출은 보인다. 막힌 입력(프레임 없음)은 그 방향으로 툭 튕긴다.
-      enqueue([{ display: next, cue: animationEnabled ? makeFxCue('turn-end', bump) : null, phase: null }]);
-    }
+    enqueue(animationEnabled
+      ? playbackOf(current.level, cmd, result, (level, last) => (
+        last ? next : { level, status: 'playing', turnCount: next.turnCount, history: next.history }
+      ))
+      : atOnce(next));
     const blocked = cmd !== 'wait' && result.frames.length === 0;
     return { repeat: !blocked && next.status === 'playing' && !soulChangedBody(current.level, result.level) };
   }, [animationEnabled, enqueue, showNow]);
@@ -247,8 +240,7 @@ export default function Simulator({ gameState, setGameState, onBack, backLabel =
           <Grid
             level={gameState.level}
             highlightPlayer
-            animateObjects={playback.busy && animationEnabled}
-            animationDurationMs={playback.durationMs}
+            tickMs={playback.tickMs}
             fxCue={fxCue}
             fxEnabled={animationEnabled}
           />

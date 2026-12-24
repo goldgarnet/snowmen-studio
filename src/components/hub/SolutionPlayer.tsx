@@ -9,18 +9,12 @@ import {
   SolutionMove,
 } from '../../utils/solution';
 import Grid from '../editor/Grid';
-import { blockedMoveDirection, makeFxCue, type GridFxCue } from '../editor/gridFx';
-import type { Direction } from '../../types';
+import PlayIcon from '../editor/PlayIcon';
+import { makeFxCue, type GridFxCue } from '../editor/gridFx';
+import { atOnce, playbackOf, useTurnPlayback } from '../editor/useTurnPlayback';
 import type { Level } from '../../types';
-import type { TurnFrame } from '../../engine/turn';
-import {
-  ANIMATION_SPEED_STEP,
-  DEFAULT_ANIMATION_SPEED,
-  MAX_ANIMATION_SPEED,
-  MIN_ANIMATION_SPEED,
-  animationFrameDelayMs,
-  animationMovementDurationMs,
-} from '../../utils/animation';
+import { ANIMATION_SPEED_STEP, MAX_ANIMATION_SPEED, MIN_ANIMATION_SPEED, TICK_MS } from '../../utils/animation';
+import { loadAnimationPrefs, saveAnimationPrefs } from '../editor/playPrefs';
 import '../editor/Simulator.css';
 import '../editor/PlayView.css';
 
@@ -29,6 +23,12 @@ interface SolutionPlayerProps {
   solution: string;
   title?: string;
   onClose: () => void;
+}
+
+// What is on the screen: the number of moves applied so far, and the board to show.
+interface View {
+  step: number;
+  level: Level | null; // 재생 중인 프레임 판. null 이면 그 스텝의 끝 판
 }
 
 // Auto-play speed, in steps(칸) per second — adjustable by slider/wheel.
@@ -43,7 +43,7 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
   const moves = useMemo<SolutionMove[] | null>(() => decodeSolution(solution), [solution]);
   const total = moves?.length ?? 0;
 
-  const [step, setStep] = useState(0); // number of moves applied so far
+  const [{ step, level: frameLevel }, setView] = useState<View>({ step: 0, level: null });
   const [auto, setAuto] = useState(false);
   const [speed, setSpeed] = useState(DEFAULT_SPEED); // 칸/초
 
@@ -62,94 +62,61 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
 
   // 이동 애니메이션 — 플레이 화면(Simulator·SolutionRecorder)과 같은 턴 프레임 재생.
   // 한 스텝 앞으로 갈 때만 그 턴의 프레임을 보여 준다. 뒤로·처음·끝은 바로 넘어간다.
-  const [animationEnabled, setAnimationEnabled] = useState(false);
-  const [animationSpeed, setAnimationSpeed] = useState(DEFAULT_ANIMATION_SPEED);
-  const [frameLevel, setFrameLevel] = useState<Level | null>(null); // 재생 중인 프레임 판
-  const [fxCue, setFxCue] = useState<GridFxCue | null>(null); // 사건 연출 신호(gridFx.ts)
-  const animationSpeedRef = useRef(animationSpeed);
-  const playbackTimerRef = useRef<number | null>(null);
-  const playbackIdRef = useRef(0);
-  const isAnimating = frameLevel !== null;
+  const [animationEnabled, setAnimationEnabled] = useState(() => loadAnimationPrefs().enabled);
+  const [animationSpeed, setAnimationSpeed] = useState(() => loadAnimationPrefs().speed);
+  const [fxCue, setFxCue] = useState<GridFxCue | null>(null); // 연출 신호(gridFx.ts)
+  const show = useCallback((view: View, cue: GridFxCue | null) => {
+    setFxCue(cue);
+    setView(view);
+  }, []);
+  // 자동재생이 이동 애니메이션보다 빠르면 움직임도 그만큼 빨라진다 — '칸/초'를 지킨다.
+  const playback = useTurnPlayback<View>(show, auto ? Math.max(animationSpeed, (TICK_MS * speed) / 1000) : animationSpeed);
+  const { cancel: cancelPlayback, enqueue, flush: flushPlayback, busy: isAnimating } = playback;
+  const stepStartedAtRef = useRef(-Infinity);
 
   useEffect(() => {
-    animationSpeedRef.current = animationSpeed;
-  }, [animationSpeed]);
+    saveAnimationPrefs({ enabled: animationEnabled, speed: animationSpeed });
+  }, [animationEnabled, animationSpeed]);
 
-  const stopPlayback = useCallback(() => {
-    playbackIdRef.current += 1;
-    if (playbackTimerRef.current !== null) {
-      window.clearTimeout(playbackTimerRef.current);
-      playbackTimerRef.current = null;
-    }
-    setFrameLevel(null);
-    setFxCue(null);
-  }, []);
+  const jumpTo = useCallback((next: number) => {
+    setAuto(false);
+    cancelPlayback();
+    show({ step: next, level: null }, null);
+  }, [cancelPlayback, show]);
 
-  useEffect(() => () => {
-    playbackIdRef.current += 1;
-    if (playbackTimerRef.current !== null) window.clearTimeout(playbackTimerRef.current);
-  }, []);
-
-  const playFrames = useCallback((frames: TurnFrame[], bump: Direction | null) => {
-    if (playbackTimerRef.current !== null) window.clearTimeout(playbackTimerRef.current);
-    const playbackId = playbackIdRef.current + 1;
-    playbackIdRef.current = playbackId;
-
-    let frameIndex = 0;
-    const showNextFrame = () => {
-      if (playbackId !== playbackIdRef.current) return;
-      const frame = frames[frameIndex];
-      setFxCue(makeFxCue(frame.phase, frameIndex === 0 ? bump : null));
-      if (frameIndex === frames.length - 1) {
-        // 마지막 프레임은 다음 스텝의 판과 같다 — 덮어쓰기를 걷어 그 판을 그대로 보인다.
-        playbackTimerRef.current = null;
-        setFrameLevel(null);
-        return;
-      }
-      setFrameLevel(frame.level);
-      const delay = animationFrameDelayMs(frame.phase, animationSpeedRef.current);
-      frameIndex += 1;
-      playbackTimerRef.current = window.setTimeout(showNextFrame, delay);
-    };
-    showNextFrame();
-  }, []);
-
-  // 한 스텝 앞으로. 애니메이션이 켜져 있고 그 턴에 움직임이 있으면 프레임을 재생한다
-  // (재생 중에 또 누르면 남은 프레임을 건너뛰고 다음 턴을 재생한다).
+  // 한 스텝 앞으로. 재생 중에 또 누르면 남은 프레임을 건너뛰고, 물체가 지금 있는 자리에서 다음 턴을 이어 간다.
   const stepForward = useCallback(() => {
     if (!timeline || !moves || step >= total) return;
     const next = step + 1;
-    if (animationEnabled) {
-      const frames = advanceSolutionState(timeline[step], moves[step], true).frames ?? [];
-      if (frames.some((frame) => frame.phase === 'movement')) {
-        playFrames(frames, blockedMoveDirection(timeline[step].level, timeline[next].level, moves[step]));
-      } else {
-        // 대기 턴처럼 움직임이 없는 턴도 녹기·크기 변화 연출은 보인다.
-        stopPlayback();
-        // 막힌 입력(프레임 없음)은 그 방향으로 툭 튕긴다.
-        if (moves[step] !== 'soul') setFxCue(makeFxCue('turn-end', blockedMoveDirection(timeline[step].level, timeline[next].level, moves[step])));
-      }
+    const move = moves[step];
+    const done: View = { step: next, level: null };
+    stepStartedAtRef.current = performance.now();
+    cancelPlayback();
+    if (!animationEnabled) enqueue(atOnce(done));
+    else if (move === 'soul') enqueue(atOnce(done, makeFxCue('turn-end')));
+    else {
+      const frames = advanceSolutionState(timeline[step], move, true).frames ?? [];
+      enqueue(playbackOf(timeline[step].level, move, { frames, level: timeline[next].level }, (level, last) => (last ? done : { step: next, level })));
     }
-    setStep(next);
     if (next >= total) setAuto(false);
-  }, [animationEnabled, moves, playFrames, step, stopPlayback, timeline, total]);
+  }, [animationEnabled, cancelPlayback, enqueue, moves, step, timeline, total]);
 
   const goNext = useCallback(() => { setAuto(false); stepForward(); }, [stepForward]);
-  const goPrev = useCallback(() => { setAuto(false); stopPlayback(); setStep((s) => Math.max(0, s - 1)); }, [stopPlayback]);
-  const goFirst = useCallback(() => { setAuto(false); stopPlayback(); setStep(0); }, [stopPlayback]);
-  const goLast = useCallback(() => { setAuto(false); stopPlayback(); setStep(total); }, [stopPlayback, total]);
+  const goPrev = useCallback(() => jumpTo(Math.max(0, step - 1)), [jumpTo, step]);
+  const goFirst = useCallback(() => jumpTo(0), [jumpTo]);
+  const goLast = useCallback(() => jumpTo(total), [jumpTo, total]);
 
   const handleAnimationToggle = useCallback((enabled: boolean) => {
     setAnimationEnabled(enabled);
-    if (!enabled) stopPlayback();
-  }, [stopPlayback]);
+    if (!enabled) flushPlayback();
+  }, [flushPlayback]);
 
   // Auto-play advances one step per tick until the end. Uses a self-rescheduling
   // timeout (the effect re-runs on each step change). With the movement animation on,
-  // it waits for the turn's frames to finish before the next tick.
+  // it waits for the turn's frames to finish; that time counts towards the step.
   useEffect(() => {
     if (!auto || step >= total || isAnimating) return;
-    const id = setTimeout(stepForward, 1000 / speed);
+    const id = setTimeout(stepForward, Math.max(0, 1000 / speed - (performance.now() - stepStartedAtRef.current)));
     return () => clearTimeout(id);
   }, [auto, step, total, speed, isAnimating, stepForward]);
 
@@ -187,7 +154,7 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
           <div className="sim-controls">
             <span className="sim-info">
               {step}/{total} 스텝{lastMove ? ` · ${MOVE_LABEL[lastMove]}` : ''}
-              {state.status === 'cleared' && !isAnimating && ' · ✅ 클리어'}
+              {state.status === 'cleared' && !frameLevel && ' · ✅ 클리어'}
             </span>
             <label className={`sim-animation-toggle ${animationEnabled ? 'is-on' : ''}`}>
               <input type="checkbox" checked={animationEnabled} onChange={(event) => handleAnimationToggle(event.target.checked)} />
@@ -208,10 +175,10 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
                 <output>{animationSpeed.toFixed(2).replace(/\.00$/, '')}배</output>
               </label>
             )}
-            <button onClick={goFirst} disabled={step === 0}>⏮ 처음</button>
-            <button onClick={goPrev} disabled={step === 0}>◀ 이전</button>
+            <button onClick={goFirst} disabled={step === 0}><PlayIcon name="first" size={15} /> 처음</button>
+            <button onClick={goPrev} disabled={step === 0}><PlayIcon name="prev" size={15} /> 이전</button>
             <button className="btn btn-primary" onClick={() => setAuto((a) => !a)} disabled={atEnd}>
-              {auto ? '⏸ 정지' : '▶ 자동재생'}
+              <PlayIcon name={auto ? 'pause' : 'play'} size={15} /> {auto ? '정지' : '자동재생'}
             </button>
             <label
               className="sol-speed"
@@ -229,12 +196,12 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
               />
               <span className="sol-speed-val">{speed}칸/초</span>
             </label>
-            <button onClick={goNext} disabled={atEnd}>다음 ▶</button>
-            <button onClick={goLast} disabled={atEnd}>끝 ⏭</button>
+            <button onClick={goNext} disabled={atEnd}>다음 <PlayIcon name="next" size={15} /></button>
+            <button onClick={goLast} disabled={atEnd}>끝 <PlayIcon name="last" size={15} /></button>
           </div>
         </div>
 
-        <div className="sim-notice">
+        <div className={`sim-notice ${atEnd && state.status === 'cleared' && !frameLevel ? 'is-cleared' : ''}`}>
           {atEnd
             ? (state.status === 'cleared' ? '✅ 풀이 끝 — 맵을 클리어했습니다.' : '풀이 끝 지점입니다.')
             : '등록된 풀이입니다. 스텝을 넘기며 확인하세요. (←/→, Space=재생)'}
@@ -245,8 +212,7 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
             <Grid
               level={frameLevel ?? state.level}
               highlightPlayer
-              animateObjects={isAnimating}
-              animationDurationMs={animationMovementDurationMs(animationSpeed)}
+              tickMs={playback.tickMs}
               fxCue={fxCue}
               fxEnabled={animationEnabled}
             />

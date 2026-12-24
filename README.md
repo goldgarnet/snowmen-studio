@@ -27,6 +27,7 @@ npm run dev
 ## 엔진 테스트
 
 엔진 시나리오 테스트는 `npm run test:engine`으로 실행합니다. 새 회귀 테스트 작성 방법과 복사 가능한 템플릿은 **[test/README.md](./test/README.md)**를 참고하세요.
+맵 에디터의 칠하기와 이동 연출은 `npm run test:editor`로 검사합니다.
 
 ## URL 경로
 - `/` 또는 `/hub` — 맵 허브
@@ -41,8 +42,10 @@ npm run dev
 ```
 src/
   engine/            퍼즐 규칙 엔진 (기존 에디터와 동일)
+  assets/board/      판 그림 (바닥·벽·버튼·캐릭터)
   utils/             레벨 코드 인코딩/디코딩, 게임 상태
-  components/editor/  에디터·시뮬레이터·플레이 뷰 (기존과 동일, 색감만 리워크)
+  components/editor/  에디터·시뮬레이터·플레이 뷰
+  components/editor/board/  판 그림과 이동 연출 (한 턴 읽기 score.ts → 움직임 perform.ts → 재생 conductor.ts)
   components/studio/  맵 제작 탭
   components/hub/     맵 허브 (카드/상세/업로드/댓글/별점/상태)
   components/music/   챕터 음악 (재생기 · 우측 하단 플레이어 · 곡 표 · 플레이리스트)

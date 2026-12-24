@@ -3,18 +3,8 @@ export const MIN_ANIMATION_SPEED = 0.1;
 export const MAX_ANIMATION_SPEED = 5;
 export const ANIMATION_SPEED_STEP = 0.1;
 
-const BASE_FRAME_DELAY_MS = {
-  movement: 150,
-  impact: 80,
-} as const;
+/** 한 틱 — 한 걸음 걷는 시간(1배속, ms). 턴 연출의 모든 시간은 이것을 단위로 잰다. 구르는 공은 더 빠르다(score.ts ROLL). */
+export const TICK_MS = 150;
 
-export type AnimationFramePhase = keyof typeof BASE_FRAME_DELAY_MS | 'resolved' | 'turn-end';
-
-export function animationFrameDelayMs(phase: AnimationFramePhase, speed: number): number {
-  const base = BASE_FRAME_DELAY_MS[phase as keyof typeof BASE_FRAME_DELAY_MS] ?? 0;
-  return Math.round(base / Math.max(speed, 0.01));
-}
-
-export function animationMovementDurationMs(speed: number): number {
-  return animationFrameDelayMs('movement', speed);
-}
+/** 그 속도에서 한 틱(ms). */
+export const tickMsAt = (speed: number) => TICK_MS / Math.max(speed, 0.01);

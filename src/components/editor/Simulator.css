@@ -111,20 +111,42 @@
   border: 1px solid var(--line); background: var(--surface); color: var(--text-dim);
   border-radius: 9px; cursor: pointer; font-size: 13px; font-weight: 600; transition: all 0.12s ease;
 }
+.play-icon { display: inline-block; vertical-align: -0.2em; flex: none; }
 .sim-controls button:disabled { opacity: 0.4; cursor: not-allowed; }
 .sim-controls button:hover:not(:disabled) { background: var(--surface-2); color: var(--text); border-color: var(--border-strong); }
+.sim-controls .btn-primary:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+.sim-controls .btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; }
+.sim-controls .is-calling:not(:disabled) { animation: calling 1.6s ease-in-out 0.9s infinite; }
+@keyframes calling { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 28%, transparent); } }
 
 .sim-notice {
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* The same height whatever it says: a taller bar would resize the board under the clear celebration. */
+  min-height: 38px;
   text-align: center;
-  padding: 8px 22px;
+  word-break: keep-all;
+  padding: 4px 22px;
   font-size: 13px;
+  line-height: 1.4;
   font-weight: 600;
   color: #7b5cc4;
   background: rgba(168, 108, 255, 0.10);
   border-bottom: 1px solid rgba(168, 108, 255, 0.22);
 }
-[data-theme="dark"] .sim-notice {
+.sim-notice.is-cleared, .sim-notice.is-over {
+  font-size: 15px;
+  font-weight: 800;
+  color: #fff;
+  border-bottom-color: transparent;
+}
+.sim-notice.is-cleared { background: linear-gradient(90deg, #1d9a63, #2fbf7c 50%, #1d9a63); }
+.sim-notice.is-over { background: linear-gradient(90deg, #4a5878, #64759b 50%, #4a5878); }
+.sim-notice.is-fresh { animation: notice-in 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.3) backwards; }
+@keyframes notice-in { from { opacity: 0.2; transform: scaleY(0.4); } }
+[data-theme="dark"] .sim-notice:not(.is-cleared, .is-over) {
   color: #c3a6ff;
   background: rgba(168, 108, 255, 0.14);
   border-bottom-color: rgba(168, 108, 255, 0.28);
@@ -166,12 +188,13 @@
 
 .dpad-up    { grid-column: 2; grid-row: 1; }
 .dpad-left  { grid-column: 1; grid-row: 2; }
-.dpad-center{ grid-column: 2; grid-row: 2; background: var(--accent); color: #fff; border-color: transparent; font-size: 13px; font-weight: 700; box-shadow: var(--shadow-accent); }
+.dpad-center{ grid-column: 2; grid-row: 2; background: var(--accent); color: #fff; border-color: transparent; flex-direction: column; gap: 1px; font-size: 11px; font-weight: 700; box-shadow: var(--shadow-accent); }
 .dpad-right { grid-column: 3; grid-row: 2; }
 .dpad-down  { grid-column: 2; grid-row: 3; }
 
 .dpad-aux { display: flex; flex-direction: column; gap: 6px; width: 100%; }
 .dpad-aux button {
+  display: flex; align-items: center; justify-content: center; gap: 6px;
   padding: 10px 12px; background: var(--surface); border: 1px solid var(--line); color: var(--text-dim);
   border-radius: 10px; cursor: pointer; font-size: 12px; font-weight: 600; transition: all 0.12s ease;
 }

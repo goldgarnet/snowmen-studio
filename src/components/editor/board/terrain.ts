@@ -1,0 +1,138 @@
+import type { CSSProperties } from 'react';
+import type { Level } from '../../../types';
+
+// 이웃 칸을 보고 땅·벽·구멍의 가장자리를 고른다(오토타일). 한 칸의 이웃 정보를 정수 하나로 묶어
+// GridCell 의 memo 비교가 싸게 끝나게 한다.
+
+/** Side bits, clockwise from the top. */
+export const T = 1;
+export const R = 2;
+export const B = 4;
+export const L = 8;
+
+const SIDES = [
+  { bit: T, dr: -1, dc: 0 },
+  { bit: R, dr: 0, dc: 1 },
+  { bit: B, dr: 1, dc: 0 },
+  { bit: L, dr: 0, dc: -1 },
+] as const;
+
+export interface Surroundings {
+  /** The neighbor is outside the board or removed ground. */
+  out: number;
+  /** The neighbor is a stone wall. */
+  wall: number;
+  /** The neighbor is not warm ground (walls and the outside never count as an edge). */
+  warmEdge: number;
+  /** The neighbor is not a hole. */
+  holeEdge: number;
+  /** The ground under a wall takes the look of the ground around it. */
+  underWarm: boolean;
+  /** An arch stands on that side: a wall in the cell makes room for it. */
+  arch: number;
+}
+
+export function packSurroundings(level: Level): number[][] {
+  const { width, height } = level;
+  const land = (r: number, c: number) => r >= 0 && c >= 0 && r < height && c < width && !level.tiles[r][c].isVoid;
+  const wallAt = (r: number, c: number) => land(r, c) && level.objects[r][c]?.type === 'wall';
+  /** An arch is kept in the cell below it or to the right of it. */
+  const archAt = (r: number, c: number, bit: number) => (bit === T || bit === B
+    ? level.tiles[bit === B ? r + 1 : r][c].edgeArchTop : level.tiles[r][bit === R ? c + 1 : c].edgeArchLeft);
+  const packed: number[][] = [];
+  for (let row = 0; row < height; row++) {
+    const line: number[] = [];
+    for (let col = 0; col < width; col++) {
+      let bits = 0;
+      for (const { bit, dr, dc } of SIDES) {
+        const r = row + dr;
+        const c = col + dc;
+        const isLand = land(r, c);
+        const isWall = isLand && wallAt(r, c);
+        if (!isLand) bits |= bit;
+        if (isWall) bits |= bit << 4;
+        if (isLand && !isWall && !level.tiles[r][c].isWarm) bits |= bit << 8;
+        if (!isLand || !level.tiles[r][c].isHole) bits |= bit << 12;
+        if (isLand && land(row, col) && archAt(row, col, bit)) bits |= bit << 17;
+      }
+      if (wallAt(row, col)) {
+        let warm = 0;
+        for (let dr = -1; dr <= 1; dr++) {
+          for (let dc = -1; dc <= 1; dc++) {
+            if (!land(row + dr, col + dc) || wallAt(row + dr, col + dc)) continue;
+            warm += level.tiles[row + dr][col + dc].isWarm ? 1 : -1;
+          }
+        }
+        if (warm > 0) bits |= 1 << 16;
+      }
+      line.push(bits);
+    }
+    packed.push(line);
+  }
+  return packed;
+}
+
+export interface SlabRun {
+  row: number;
+  from: number;
+  to: number;
+  /** The run ends at an outer corner on this side. */
+  left: boolean;
+  right: boolean;
+}
+
+/** Runs of cells with nothing below them: the board shows its front face there. */
+export function slabRuns(packed: number[][], level: Level): SlabRun[] {
+  const runs: SlabRun[] = [];
+  packed.forEach((line, row) => {
+    let run: SlabRun | null = null;
+    line.forEach((bits, col) => {
+      if (level.tiles[row][col].isVoid || !(bits & B)) { run = null; return; }
+      if (!run) {
+        run = { row, from: col, to: col, left: (bits & L) !== 0, right: false };
+        runs.push(run);
+      }
+      run.to = col;
+      run.right = (bits & R) !== 0;
+    });
+  });
+  return runs;
+}
+
+export function unpackSurroundings(bits: number): Surroundings {
+  return {
+    out: bits & 15,
+    wall: (bits >> 4) & 15,
+    warmEdge: (bits >> 8) & 15,
+    holeEdge: (bits >> 12) & 15,
+    underWarm: ((bits >> 16) & 1) === 1,
+    arch: (bits >> 17) & 15,
+  };
+}
+
+/** `border-radius` that rounds the corners whose two sides are both in `mask`. */
+export function cornerRadius(mask: number, radius: number, otherMask = 0, otherRadius = 0): string | undefined {
+  const at = (a: number, b: number) => (
+    (mask & a) && (mask & b) ? radius : (otherMask & a) && (otherMask & b) ? otherRadius : 0
+  );
+  const tl = at(T, L);
+  const tr = at(T, R);
+  const br = at(B, R);
+  const bl = at(B, L);
+  return tl || tr || br || bl ? `${tl}px ${tr}px ${br}px ${bl}px` : undefined;
+}
+
+/**
+ * Drawing order. Things stand on the ground, so a lower row is in front of a higher one:
+ * every row gets ten levels and each thing of the row takes one of them.
+ */
+export function rowZ(row: number, level: number): number {
+  return (row + 1) * 10 + level;
+}
+
+/** How the opening of a colour wall moves when the wall makes room for the arches around it (Grid.css .in-frame, .is-framed). */
+export function frameRoom(arch: number): CSSProperties | undefined {
+  if (!(arch & (T | L | R))) return undefined;
+  const shift = (arch & L ? 3.25 : 0) - (arch & R ? 3.25 : 0);
+  return { '--shift': `${shift}%`, '--drop': arch & T ? '7%' : '0%', '--fit': arch & T ? 0.9 : 1 } as CSSProperties;
+}

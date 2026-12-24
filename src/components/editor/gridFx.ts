@@ -1,40 +1,42 @@
-import type { Direction, Level, Tile } from '../../types';
-import type { TurnFramePhase } from '../../engine/turn';
-import { closedWallJudge } from '../../engine/helpers';
+import type { Level } from '../../types';
+import { isLevelCleared, type TurnFramePhase } from '../../engine/turn';
+import { closedWallJudge, getNextPos, isButtonPressed } from '../../engine/helpers';
+import { buttonColor, buttonKind } from '../../utils/buttonGroups';
+import { ART, PLAYER_TALL, bodyScale, bodyWidth, puddleSize } from './board/assets';
+import { laserBeams } from './board/beams';
+import type { Conductor } from './board/conductor';
+import { DIRECTIONS, cellOf, part, play, rand, type MotionInfo } from './board/motion';
+import type { ParticleField } from './board/particles';
+import type { TurnPlan } from './board/score';
+import { Spray, ring } from './board/spray';
+import { GROWTH } from './board/track';
+import { GROUP_PALETTES } from './groupPalette';
 
-// 충돌·부서짐·크기 변화 같은 "사건" 연출 (2026-11-30 사용자 요청).
+// 판에서 일어난 "사건"(녹기 · 자라기 · 사라짐 · 눈사람 만들기 · 영혼 이동 · 땅과 버튼 …) 연출
+// (2026-11-30, 2026-12-23 새 그림에 맞춰 다시 씀, 2026-12-24 움직임과 충돌은 board/conductor.ts 로 옮김).
 //
-// 엔진에 이벤트 훅을 넣지 않는다 — 앞 프레임과 이번 프레임의 판을 비교해 무슨 일이
-// 있었는지 알아낸다(adventure 게임 Main.gd 와 같은 원칙). 그래서 연출은 룰을 막지 않고,
-// 판이 다음 프레임으로 넘어가도 이미 시작한 연출은 끝까지 돈다.
+// 몸이 커지고 작아지는 것은 transform 이 아니라 scale·translate 로 움직인다: transform 은 conductor 의 것이라(눌림 · 기울기)
+// 같이 쓰면 다음 턴이 시작할 때 덮여 크기가 튄다.
 //
-// 연출은 모두 Web Animations API 로 한다. 물체 칸 이동(FLIP)은 바깥 요소의 style.transform
-// 으로 하므로, 크기·찌그러짐은 안쪽 그림(첫 자식)에, 툭 튕기기는 composite:'add' 로 바깥에 건다.
+// 엔진에 이벤트 훅을 넣지 않는다 — 앞 프레임과 이번 프레임의 판을 비교해 무슨 일이 있었는지
+// 알아낸다(adventure 게임 Main.gd 와 같은 원칙). 그래서 연출은 룰을 막지 않고, 판이 다음
+// 프레임으로 넘어가도 이미 시작한 연출은 끝까지 돈다.
 
-/** 재생 화면이 한 프레임을 보일 때마다 새로 만들어 Grid 에 넘기는 신호. */
+/** 재생 화면이 판을 보일 때마다 새로 만들어 Grid 에 넘기는 신호. */
 export interface GridFxCue {
   seq: number;
-  phase: TurnFramePhase;
-  /** 방향 입력에 플레이어가 제자리에 남았다 — 그 방향으로 툭 나갔다 돌아온다. */
-  bump?: Direction | null;
+  /** 이 판이 턴의 어느 프레임인가. 턴이 시작할 때(판은 아직 그대로)는 null. */
+  phase: TurnFramePhase | null;
+  /** 이제 시작하는 턴의 움직임. */
+  plan?: TurnPlan;
+  /** 그 턴이 시작한 것으로 칠 때(performance.now). 없으면 화면에 오르는 때. */
+  since?: number;
 }
 
 let cueSeq = 0;
-export function makeFxCue(phase: TurnFramePhase, bump: Direction | null = null): GridFxCue {
+export function makeFxCue(phase: TurnFramePhase | null, plan?: TurnPlan): GridFxCue {
   cueSeq += 1;
-  return { seq: cueSeq, phase, bump };
-}
-
-/** 방향 입력 뒤에도 같은 몸이 같은 칸에 있으면 그 방향(막힘·부수기), 아니면 null. */
-export function blockedMoveDirection(before: Level, after: Level, move: string): Direction | null {
-  if (move !== 'up' && move !== 'down' && move !== 'left' && move !== 'right') return null;
-  const a = findPlayerCell(before);
-  const b = findPlayerCell(after);
-  if (!a || !b || a.row !== b.row || a.col !== b.col) return null;
-  const objA = before.objects[a.row][a.col];
-  const objB = after.objects[b.row][b.col];
-  if (objA?.motionId && objB?.motionId && objA.motionId !== objB.motionId) return null;
-  return move;
+  return { seq: cueSeq, phase, plan };
 }
 
 function findPlayerCell(level: Level): { row: number; col: number } | null {
@@ -46,396 +48,598 @@ function findPlayerCell(level: Level): { row: number; col: number } | null {
   return null;
 }
 
-export interface MotionInfo {
-  row: number;
-  col: number;
-  type: string;
-  size: number;
+/** 프레임 사이에 이어지는 것들 — Grid 가 하나 만들어 계속 넘긴다. */
+export interface FxMemory {
+  /** 영혼이 마지막으로 있던 칸(몸이 죽은 뒤 옮겨 갈 때의 출발점). */
+  soulAt: { row: number; col: number; id: string } | null;
+  /** 날고 있는 영혼을 바로 끝낸다. */
+  endFlight: (() => void) | null;
 }
 
-export interface CachedObject {
-  row: number;
-  col: number;
-  /** 기억할 때의 칸 크기 — 그 사이 판이 커지거나 줄었으면 잔상 그림을 맞춘다. */
-  cellSize: number;
-  element: HTMLElement;
-  left: number;
-  top: number;
+export function createFxMemory(): FxMemory {
+  return { soulAt: null, endFlight: null };
 }
 
-/** 앞 프레임의 따뜻한 칸 — 식으면 그 배경을 덮었다가 걷어 낸다. */
-export interface WarmCell {
-  row: number;
-  col: number;
-  left: number;
-  top: number;
-  background: string;
-}
-
-export interface RecentMove {
-  dr: number;
-  dc: number;
-  at: number;
-}
-
-interface FxContext {
-  stack: HTMLElement;
+export interface FxContext {
+  /** 지금 화면의 물체 요소(motionId → 요소). */
+  elements: ReadonlyMap<string, HTMLElement>;
+  /** 앞 프레임의 물체 요소 — 사라진 물체는 판에서 떨어져 나왔지만 여기 남아 있어 잔상으로 쓴다. */
+  oldElements: ReadonlyMap<string, HTMLElement>;
+  cells: ArrayLike<HTMLElement>;
+  /** 물체 위 층 — 잔상·요정. */
   layer: HTMLElement;
+  /** 물체 아래, 땅 위 층 — 식는 땅·퍼지는 고리. */
+  ground: HTMLElement;
+  particles: ParticleField | null;
+  /** 물체의 움직임. 부딪히는 중이면 그것이 끝난 다음에 녹는다. */
+  conductor: Conductor;
   level: Level;
+  oldLevel: Level;
   cellSize: number;
-  durationMs: number;
-  cue: GridFxCue;
-  previous: Map<string, MotionInfo>;
-  next: Map<string, MotionInfo>;
-  /** 이번 프레임에 한 칸 움직인 물체(id → 방향). */
-  movedNow: Map<string, { dr: number; dc: number }>;
-  /** 직전 프레임들에서 움직인 물체 — 이번에 멈췄으면 부딪힌 것. */
-  recentMoves: Map<string, RecentMove>;
-  cache: Map<string, CachedObject>;
-  warmCells: Map<string, WarmCell>;
+  tickMs: number;
+  phase: TurnFramePhase | null;
+  previous: ReadonlyMap<string, MotionInfo>;
+  next: ReadonlyMap<string, MotionInfo>;
+  memory: FxMemory;
 }
-
-const DIR_DELTA: Record<Direction, { dr: number; dc: number }> = {
-  up: { dr: -1, dc: 0 }, down: { dr: 1, dc: 0 }, left: { dr: 0, dc: -1 }, right: { dr: 0, dc: 1 },
-};
 
 const SNOW_TYPES = new Set(['snowball', 'snowman', 'player']);
+const SPRING = 'cubic-bezier(0.2, 0.9, 0.3, 1.25)';
 
-// 그림 안의 몸 크기 비율(Grid.renderObject 와 같은 값) — 크기 변화를 이 비율로 보간한다.
-function bodyScale(type: string, size: number): number {
-  if (type === 'snowball') return size <= 1 ? 10 / 14 : 1;
-  if (type === 'player' || type === 'snowman') return size <= 1 ? 0.65 : size === 2 ? 0.85 : 1;
-  return 1;
+/** 사라진 물체의 잔상. 판에서 빠진 요소를 그대로 옮겨 쓴다 — 하던 움직임도 이어진다. */
+function makeGhost(ctx: FxContext, id: string): HTMLElement | null {
+  const old = ctx.oldElements.get(id);
+  if (!old) return null;
+  const ghost = old.isConnected ? old.cloneNode(true) as HTMLElement : old;
+  ghost.removeAttribute('data-motion-id');
+  ghost.classList.add('is-ghost');
+  ctx.layer.appendChild(ghost);
+  return ghost;
 }
 
-function findElement(stack: HTMLElement, motionId: string): HTMLElement | null {
-  for (const element of stack.querySelectorAll<HTMLElement>('[data-motion-id]')) {
-    if (element.dataset.motionId === motionId) return element;
+/** 숨겨 두었다가 그때 보인다. */
+function hideUntil(element: Element | null | undefined, ms: number): void {
+  if (ms > 0) play(element, [{ opacity: 0 }, { opacity: 0 }], { duration: ms });
+}
+
+/** 몸의 숫자는 몸이 바뀔 때 바뀐다: 그때(ms)까지는 옛 크기를 말한다. */
+function renumber(element: HTMLElement | undefined, was: number, ms: number): void {
+  const number = element?.querySelector<HTMLElement>('.obj-num');
+  if (!number || ms <= 0) return;
+  const old = number.cloneNode(true) as HTMLElement;
+  old.textContent = String(was);
+  number.after(old);
+  hideUntil(number, ms);
+  play(old, [{ opacity: 1 }, { opacity: 1 }], { duration: ms })!.onfinish = () => old.remove();
+}
+
+function goalOpen(level: Level): boolean {
+  for (let r = 0; r < level.height; r++) {
+    for (let c = 0; c < level.width; c++) if (level.tiles[r][c].isKeyTile && !isButtonPressed(level, r, c)) return false;
   }
-  return null;
+  return true;
 }
 
-function inner(element: HTMLElement): HTMLElement | SVGElement {
-  return (element.firstElementChild as HTMLElement | SVGElement | null) ?? element;
-}
+// ───────────────────────── 사건 ─────────────────────────
 
-function key(row: number, col: number): string {
-  return `${row},${col}`;
-}
-
-function cellBlocked(level: Level, row: number, col: number, closed: (tile: Tile) => boolean): boolean {
-  if (row < 0 || col < 0 || row >= level.height || col >= level.width) return true;
-  const tile = level.tiles[row][col];
-  if (tile.isVoid || tile.triangle) return true;
-  if (closed(tile)) return true;
-  return !!level.objects[row][col];
-}
-
-/** 한 프레임의 사건을 찾아 연출을 건다. */
+/** 두 판 사이에 일어난 사건을 찾아 연출을 건다. */
 export function runGridFx(ctx: FxContext): void {
-  const { stack, layer, level, cellSize, durationMs, cue, previous, next, movedNow, recentMoves, cache, warmCells } = ctx;
+  const { elements, layer, ground, particles, conductor, level, oldLevel, cellSize: cs, phase, previous, next, memory } = ctx;
+  const d = Math.max(60, ctx.tickMs);
+  const spray = new Spray(particles, cs, d);
+  const mid = (at: { row: number; col: number }) => ({ x: (at.col + 0.5) * cs, y: (at.row + 0.5) * cs });
+  /** 부딪혀 멈춘 턴에 녹으면, 부딪히는 것이 끝난 다음에 녹는다. */
+  const restsIn = (id: string) => Math.min(d * 2.4, conductor.left(id));
 
-  // 잔상 자리는 지금 판에서 다시 잰다. 기억한 뒤 화면 배치가 바뀌어(안내 문구 줄 수가 달라지는 등)
-  // 칸 크기가 바뀌면, 기억해 둔 px 자리가 어긋난다(2026-11-30 점검 — 폰 너비 풀이 보기 마지막 스텝).
-  const stackRect = stack.getBoundingClientRect();
-  const zoom = stack.offsetWidth > 0 ? stackRect.width / stack.offsetWidth : 1;
-  const cellEls = stack.querySelectorAll<HTMLElement>('.grid > .grid-cell');
-  const place = (spot: { row: number; col: number; left: number; top: number }) => {
-    const cell = cellEls[spot.row * level.width + spot.col];
-    if (!cell) return;
-    const rect = cell.getBoundingClientRect();
-    spot.left = (rect.left - stackRect.left) / zoom;
-    spot.top = (rect.top - stackRect.top) / zoom;
-  };
-  cache.forEach(place);
-  warmCells.forEach(place);
-  const d = Math.max(60, durationMs);
-  const now = performance.now();
-
-  // ── 1. 막힘: 방향 입력에 제자리 — 플레이어가 반 칸 못 미치게 툭 나갔다 돌아온다.
-  if (cue.bump) {
-    const player = findPlayerCell(level);
-    const id = player ? level.objects[player.row][player.col]?.motionId : undefined;
-    const element = id ? findElement(stack, id) : null;
-    if (element) {
-      const { dr, dc } = DIR_DELTA[cue.bump];
-      const reach = cellSize * 0.2;
-      element.animate([
-        { transform: 'translate(0, 0)' },
-        { transform: `translate(${dc * reach}px, ${dr * reach}px)`, offset: 0.35, easing: 'ease-in' },
-        { transform: `translate(${-dc * reach * 0.12}px, ${-dr * reach * 0.12}px)`, offset: 0.7 },
-        { transform: 'translate(0, 0)' },
-      ], { duration: d * 1.6, easing: 'ease-out', composite: 'add' });
-      inner(element).animate([
-        { transform: 'scale(1, 1)' },
-        { transform: dc !== 0 ? 'scale(0.9, 1.08)' : 'scale(1.08, 0.9)', offset: 0.35 },
-        { transform: 'scale(1, 1)' },
-      ], { duration: d * 1.6 });
-    }
-  }
+  memory.endFlight?.();
 
   // 이번 프레임에 생긴 물체(새 id)를 칸으로 찾는다.
-  const appearedAt = new Map<string, string>(); // cell → id
-  for (const [id, info] of next) if (!previous.has(id)) appearedAt.set(key(info.row, info.col), id);
-  const vanished: [string, MotionInfo][] = [];
-  for (const [id, info] of previous) if (!next.has(id)) vanished.push([id, info]);
+  const appearedAt = new Map<string, string>();
+  for (const [id, info] of next) if (!previous.has(id)) appearedAt.set(cellOf(info), id);
+  const vanished = [...previous].filter(([id]) => !next.has(id));
+  /** 연출이 끝나야 드러나는 칸 → 기다리는 시간(ms). */
+  const late = new Map<string, number>();
 
-  // ── 2. 굴림 충돌: 방금까지 움직이던 눈이 이번 프레임에 멈췄고 앞이 막혔다 →
-  //       멈춘 공은 부딪힌 쪽으로 찌그러졌다 펴지고, 맞은 물체는 작게 흔들린다.
-  const closed = closedWallJudge(level);
-  for (const [id, info] of next) {
-    const recent = recentMoves.get(id);
-    if (!recent || movedNow.has(id)) continue;
-    recentMoves.delete(id);
-    if (now - recent.at > d * 3 + 120) continue;
-    const before = previous.get(id);
-    if (!before || before.row !== info.row || before.col !== info.col) continue;
-    if (info.type !== 'snowball') continue;
-    const aheadRow = info.row + recent.dr;
-    const aheadCol = info.col + recent.dc;
-    if (!cellBlocked(level, aheadRow, aheadCol, closed)) continue;
-    const element = findElement(stack, id);
-    if (element) {
-      const body = inner(element);
-      const origin = `${50 + recent.dc * 50}% ${50 + recent.dr * 50}%`;
-      body.animate([
-        { transform: 'scale(1, 1)', transformOrigin: origin },
-        { transform: recent.dc !== 0 ? 'scale(0.78, 1.14)' : 'scale(1.14, 0.78)', transformOrigin: origin, offset: 0.3 },
-        { transform: recent.dc !== 0 ? 'scale(1.05, 0.97)' : 'scale(0.97, 1.05)', transformOrigin: origin, offset: 0.65 },
-        { transform: 'scale(1, 1)', transformOrigin: origin },
-      ], { duration: d * 2, easing: 'ease-out' });
-    }
-    const hitId = (aheadRow >= 0 && aheadCol >= 0 && aheadRow < level.height && aheadCol < level.width)
-      ? level.objects[aheadRow][aheadCol]?.motionId : undefined;
-    const hitType = hitId ? level.objects[aheadRow][aheadCol]?.type : undefined;
-    // 맞은 눈덩이만 작게 밀린다 — 벽·나무·상자·눈사람은 흔들지 않는다(2026-11-30 사용자 피드백).
-    const hit = hitId && hitType === 'snowball' ? findElement(stack, hitId) : null;
-    if (hit) {
-      const push = Math.max(2, cellSize * 0.06);
-      hit.animate([
-        { transform: 'translate(0, 0)' },
-        { transform: `translate(${recent.dc * push}px, ${recent.dr * push}px)`, offset: 0.25 },
-        { transform: `translate(${-recent.dc * push * 0.4}px, ${-recent.dr * push * 0.4}px)`, offset: 0.6 },
-        { transform: 'translate(0, 0)' },
-      ], { duration: d * 2, easing: 'ease-out', composite: 'add' });
+  // ── 1. 영혼 이동: 몸이 바뀌었다 → 겨울 요정이 옛 자리에서 새 몸으로 날아간다.
+  const soulNow = [...next].find(([, info]) => info.type === 'player');
+  const soulWas = memory.soulAt;
+  const swapped = new Set<string>(); // 영혼이 드나든 두 칸 — 눈사람이 새로 생긴 것이 아니다.
+  if (soulNow && soulWas && soulNow[0] !== soulWas.id) {
+    const [id, to] = soulNow;
+    const was = previous.get(id);
+    if ((!was || cellOf(was) === cellOf(to)) && cellOf(to) !== cellOf(soulWas)) {
+      swapped.add(cellOf(to));
+      swapped.add(cellOf(soulWas));
+      const sleeping = vanished.find(([, info]) => info.type === 'snowman' && info.row === to.row && info.col === to.col);
+      flySoul(ctx, spray, soulWas, to, elements.get(id), sleeping ? makeGhost(ctx, sleeping[0]) : null, d);
     }
   }
-  for (const [id, move] of movedNow) recentMoves.set(id, { ...move, at: now });
+  if (soulNow) memory.soulAt = { row: soulNow[1].row, col: soulNow[1].col, id: soulNow[0] };
 
-  // ── 4. 크기 변화(녹기·눈꽃 먹기)와 눈덩이 → 눈사람: 같은 몸이 커지거나 줄거나 바뀐다.
+  // ── 2. 크기 변화(녹기·눈꽃 먹기)와 눈덩이 → 눈사람: 같은 몸이 커지거나 줄거나 바뀐다.
   for (const [id, info] of next) {
     const before = previous.get(id);
     if (!before) continue;
-    const element = findElement(stack, id);
-    if (!element) continue;
+    const element = elements.get(id);
+    const body = part(element, 'body');
+    const at = mid(info);
     if (before.type === 'snowball' && info.type === 'snowman') {
-      inner(element).animate([
-        { transform: 'translateY(-18%) scale(0.9, 1.1)', transformOrigin: '50% 100%' },
-        { transform: 'translateY(0) scale(1.1, 0.86)', transformOrigin: '50% 100%', offset: 0.45 },
-        { transform: 'translateY(0) scale(1, 1)', transformOrigin: '50% 100%' },
-      ], { duration: d * 2.4, easing: 'ease-out' });
+      build(body, spray, ground, at, cs, d);
       continue;
     }
     if (before.size === info.size || before.type !== info.type) continue;
     const from = bodyScale(before.type, before.size) / bodyScale(info.type, info.size);
     if (Math.abs(from - 1) < 0.01) continue;
-    const overshoot = from < 1 ? 1.08 : 0.94;
-    inner(element).animate([
-      { transform: `scale(${from})`, transformOrigin: '50% 70%' },
-      { transform: `scale(${overshoot})`, transformOrigin: '50% 70%', offset: 0.7 },
-      { transform: 'scale(1)', transformOrigin: '50% 70%' },
-    ], { duration: d * 2.4, easing: 'ease-out' });
+    // 발밑 높이도 달라졌다(물체는 칸 가운데 선다) — 옛 자리에서 시작한다.
+    const drop = (info.foot - before.foot) * cs;
+    if (from < 1) {
+      eat(ctx, spray, id, info, before.size, d);
+      // 자라는 때는 물리(perform.ts halfAt)와 같다.
+      const timing: KeyframeAnimationOptions = {
+        duration: GROWTH.takes * d, delay: GROWTH.after * d, easing: 'cubic-bezier(0.333, 0, 0.667, 1)', fill: 'backwards',
+      };
+      play(body, [{ scale: from, translate: `0 ${drop}px` }, { scale: 1, translate: '0 0' }], timing);
+      play(part(element, 'shadow'), [{ scale: from }, { scale: 1 }], timing);
+    } else if (element) {
+      meltDown(ctx, spray, element, info, from, drop, d, restsIn(id));
+    }
   }
 
-  // ── 따뜻한 칸이 식음: 녹거나 부서지는 것과 같은 시간 동안 칸 가운데서 찬 칸이 원형으로 퍼진다.
-  const gridCells = stack.querySelectorAll<HTMLElement>('.grid > .grid-cell');
-  for (const [cellKey, warm] of warmCells) {
-    const [row, col] = cellKey.split(',').map(Number);
-    const tile = level.tiles[row]?.[col];
-    if (!tile || tile.isWarm) continue;
-    const cover = document.createElement('div');
-    cover.className = 'grid-fx-cooling';
-    cover.style.left = `${warm.left}px`;
-    cover.style.top = `${warm.top}px`;
-    cover.style.width = `${cellSize}px`;
-    cover.style.height = `${cellSize}px`;
-    cover.style.background = warm.background;
-    const cold = document.createElement('div');
-    cold.className = 'grid-fx-cooling-ring';
-    const cell = gridCells[row * level.width + col];
-    cold.style.background = cell ? getComputedStyle(cell).backgroundColor : '#d0e8f8';
-    cover.appendChild(cold);
-    layer.appendChild(cover);
-    const coolMs = d * (cue.phase === 'turn-end' ? 3.2 : 2.2);
-    // 원의 지름 = 칸 대각선 — 다 퍼지면 네 귀퉁이까지 덮는다.
-    cold.animate([
-      { transform: 'translate(-50%, -50%) scale(0)' },
-      { transform: 'translate(-50%, -50%) scale(1)' },
-    ], { duration: coolMs, easing: 'cubic-bezier(0.35, 0, 0.6, 1)', fill: 'forwards' })
-      .onfinish = () => cover.remove();
-  }
-
-  // ── 3·5. 사라진 물체: 구멍에 빠짐 · 녹아 사라짐 · 부서짐 · 쪼개짐.
-  //         (눈사람 만들기에 쓰인 공은 잔상 없이 사라지고 새 눈사람의 생성 연출만 보인다.)
+  // ── 3. 사라진 물체: 구멍에 빠짐 · 녹아 사라짐 · 레이저 · 부서짐 · 쪼개짐.
   const newSnowmanCells = new Set<string>();
   for (const [id, info] of next) {
-    if (info.type !== 'snowman') continue;
+    if (info.type !== 'snowman' || swapped.has(cellOf(info))) continue;
     const before = previous.get(id);
-    if (!before || before.type !== 'snowman' || before.size !== info.size) newSnowmanCells.add(key(info.row, info.col));
+    if (!before || before.type !== 'snowman' || before.size !== info.size) newSnowmanCells.add(cellOf(info));
   }
+  const burning = new Set(laserBeams(level, closedWallJudge(level)).flatMap((beam) => beam.cells.map(cellOf)));
 
   for (const [id, info] of vanished) {
-    const cached = cache.get(id);
-    const tile = level.tiles[info.row]?.[info.col];
-    const replacedBy = appearedAt.get(key(info.row, info.col));
-    // 같은 칸에 새 물체가 섰다(눈사람 생성·쪼개기 가운데 조각) — 새 물체의 연출이 말해 준다.
-    if (replacedBy) continue;
-    if (!cached) continue;
+    const cell = cellOf(info);
+    if (swapped.has(cell) || conductor.takesAway(id)) continue;
+    const at = mid(info);
+    // 같은 칸에 새 물체가 섰다(눈사람 생성 · 쪼개기 가운데 조각) — 새 물체의 연출이 말해 준다.
+    if (appearedAt.has(cell)) {
+      if (info.type === 'snowball' && next.get(appearedAt.get(cell)!)?.type === 'snowball') {
+        spray.burst('chunk', at.x, at.y, 8, { speed: 0.85 });
+        spray.puffs(at.x, at.y + cs * 0.1, 6, 0.8);
+      }
+      continue;
+    }
 
-    // 구멍: 제자리가 구멍이면 거기서, 아니면 그 틱에 굴러 들어간 옆 구멍으로 가며 빠진다
-    // (굴림은 한 틱 안에서 들어가고 빠지므로 프레임에는 구멍 앞 칸까지만 남는다).
-    const fallInto = tile?.isHole ? { dr: 0, dc: 0 } : holeAhead(level, info, recentMoves.get(id));
-    if (fallInto) {
-      recentMoves.delete(id);
-      const dx = fallInto.dc * cellSize;
-      const dy = fallInto.dr * cellSize;
-      const ghost = makeGhost(layer, cached, cellSize);
-      ghost.animate([
-        { transform: 'translate(0, 0) scale(1)', opacity: 1, filter: 'brightness(1)' },
-        { transform: `translate(${dx}px, ${dy + cellSize * 0.06}px) scale(0.75)`, opacity: 0.95, filter: 'brightness(0.75)', offset: 0.4 },
-        { transform: `translate(${dx}px, ${dy + cellSize * 0.14}px) scale(0.1)`, opacity: 0, filter: 'brightness(0.3)' },
-      ], { duration: d * 3, easing: 'ease-in' }).onfinish = () => ghost.remove();
+    // 발밑이 무너졌다: 하던 움직임을 마치고 그 자리에서 빠진다.
+    if (level.tiles[info.row]?.[info.col]?.isHole) {
+      const ghost = makeGhost(ctx, id);
+      if (!ghost) continue;
+      const seat = ghost.querySelector<HTMLElement>('.obj-seat');
+      const wait = restsIn(id);
+      if (seat) seat.style.transformOrigin = '50% 60%';
+      part(ghost, 'shadow')?.remove();
+      play(seat, [
+        { transform: 'translateY(0) scale(1) rotate(0deg)', opacity: 1, filter: 'brightness(1)', easing: 'linear' },
+        { transform: 'translateY(2%) scale(0.92) rotate(0deg)', opacity: 1, filter: 'brightness(0.9)', offset: 0.14, easing: 'cubic-bezier(0.4, 0, 0.9, 0.7)' },
+        { transform: `translateY(12%) scale(0.06) rotate(${rand(60, 140)}deg)`, opacity: 0.15, filter: 'brightness(0.2)' },
+      ], { duration: d * 2.2, delay: wait, fill: 'forwards' })!.onfinish = () => ghost.remove();
+      spray.rim(at.x, at.y, 9, wait + d * 1.1);
       continue;
     }
 
     // 눈사람 만들기에 쓰인 공(옆 칸에 새 눈사람): 잔상 없이 사라진다(2026-11-30 사용자 결정).
-    if (info.type === 'snowball' && (['up', 'down', 'left', 'right'] as Direction[])
-      .some((dir) => newSnowmanCells.has(key(info.row + DIR_DELTA[dir].dr, info.col + DIR_DELTA[dir].dc)))) continue;
+    if (info.type === 'snowball'
+      && DIRECTIONS.some((dir) => newSnowmanCells.has(cellOf(getNextPos(info, dir))))) continue;
 
-    // 쪼개짐: 크기 2 공이 가운데서 오므라들고, 반쪽이 거기서 양옆으로 나온다.
-    if (info.type === 'snowball' && info.size >= 2) {
-      const ghost = makeGhost(layer, cached, cellSize);
-      ghost.animate([
-        { transform: 'scale(1)', opacity: 1 },
-        { transform: 'scale(0.55)', opacity: 0 },
-      ], { duration: d * 1.4, easing: 'ease-in' }).onfinish = () => ghost.remove();
+    const ghost = makeGhost(ctx, id);
+    if (!ghost) continue;
+    const seat = ghost.querySelector<HTMLElement>('.obj-seat') ?? ghost;
+    const finish = () => ghost.remove();
+
+    // 레이저에 맞음: 하얗게 달아올랐다가 불티와 김만 남는다.
+    if (burning.has(cell)) {
+      play(seat, [
+        { filter: 'brightness(1) saturate(1)', opacity: 1, transform: 'scale(1)' },
+        { filter: 'brightness(1.6) sepia(1) saturate(5) hue-rotate(-28deg)', opacity: 1, transform: 'scale(1.06)', offset: 0.35 },
+        { filter: 'brightness(2.4) sepia(1) saturate(4) hue-rotate(-20deg)', opacity: 0, transform: 'scale(0.86, 0.5) translateY(30%)' },
+      ], { duration: d * 2, easing: 'ease-in' })!.onfinish = finish;
+      spray.sparks(at.x, at.y, 16);
+      spray.steam(at.x, at.y, 6);
+      if (SNOW_TYPES.has(info.type)) spray.burst('drop', at.x, at.y, 6, { speed: 0.7, delay: d * 0.6 });
+      ring(layer, at.x, at.y, cs * 1.5, 'rgba(255, 130, 50, 0.9)', d * 2.4, false);
       continue;
     }
 
-    if (cue.phase === 'turn-end' && SNOW_TYPES.has(info.type)) {
-      // 녹아 사라짐: 아래로 주저앉으며 투명해진다.
-      const ghost = makeGhost(layer, cached, cellSize);
-      ghost.animate([
-        { transform: 'scale(1, 1)', opacity: 1, transformOrigin: '50% 85%' },
-        { transform: 'scale(1.12, 0.55)', opacity: 0.75, transformOrigin: '50% 85%', offset: 0.5 },
-        { transform: 'scale(1.3, 0.08)', opacity: 0, transformOrigin: '50% 85%' },
-      ], { duration: d * 3.2, easing: 'ease-in' }).onfinish = () => ghost.remove();
+    if (phase === 'turn-end' && SNOW_TYPES.has(info.type)) {
+      // 녹아 사라짐: 물이 되어 주저앉고, 고인 물이 잠깐 남았다가 땅과 함께 언다(cooling).
+      // 부딪혀 멈춘 턴이면 잔상이 그 움직임을 마저 한 다음에 녹는다.
+      const wait = restsIn(id);
+      const ms = meltTime(d);
+      late.set(cell, wait + ms * 0.65);
+      const soak = () => ghost.classList.add('is-meltwater');
+      if (wait > 0) play(ghost, [{ opacity: 1 }, { opacity: 1 }], { duration: wait })!.onfinish = soak;
+      else soak();
+      play(part(ghost, 'body') ?? ghost, [
+        { scale: '1 1', opacity: 1 },
+        { scale: '1.1 0.8', opacity: 1, offset: 0.3 },
+        { scale: '1.35 0.34', opacity: 0.95, offset: 0.7 },
+        { scale: '1.6 0.04', opacity: 0.5 },
+      ], { duration: ms, delay: wait, easing: 'ease-in' })!.onfinish = finish;
+      pool(ground, info, 2, cs, ms * 1.8, wait);
+      runOff(spray, info, cs, 1.3, wait);
       continue;
     }
 
-    // 부서짐(벽에 눌림·레이저 등): 눈이 톡 부풀었다 터지며 눈송이가 사방으로 튄다.
-    const ghost = makeGhost(layer, cached, cellSize);
-    ghost.animate([
-      { transform: 'scale(1)', opacity: 1 },
-      { transform: 'scale(1.15)', opacity: 1, offset: 0.35 },
-      { transform: 'scale(1.35)', opacity: 0 },
-    ], { duration: d * 1.3, easing: 'ease-out' }).onfinish = () => ghost.remove();
-    burstFlakes(layer, cached, cellSize, d);
+    // 부서짐: 톡 부풀었다 터지며 눈덩이 조각과 눈송이가 사방으로 튄다.
+    play(seat, [
+      { transform: 'scale(1)', opacity: 1, filter: 'brightness(1)' },
+      { transform: 'scale(1.16, 0.9)', opacity: 1, filter: 'brightness(1.15)', offset: 0.35 },
+      { transform: 'scale(1.3)', opacity: 0, filter: 'brightness(1.4)' },
+    ], { duration: d * 1.2, easing: 'ease-out' })!.onfinish = finish;
+    if (SNOW_TYPES.has(info.type)) {
+      spray.burst('chunk', at.x, at.y, 15, { speed: 1.1, size: 1.15 });
+      spray.puffs(at.x, at.y + cs * 0.12, 9, 1.05);
+      ring(ground, at.x, at.y + cs * 0.1, cs * 1.5, 'rgba(255, 255, 255, 0.95)', d * 2.4);
+    } else {
+      spray.puffs(at.x, at.y + cs * 0.12, 8, 1);
+    }
   }
 
-  // ── 3·5. 새로 생긴 물체: 쪼개진 반쪽은 가운데 칸에서 미끄러져 나오고, 새 눈사람은
-  //         위에서 내려앉고, 그 밖의 것은 톡 솟아난다.
-  const sourceCells = new Set<string>();
-  for (const [, info] of vanished) sourceCells.add(key(info.row, info.col));
+  // ── 4. 새로 생긴 물체: 새 눈사람은 위에서 내려앉는다. 쪼개진 반쪽은 악보가 튀어나오게 한다(conductor).
   for (const [id, info] of next) {
-    const before = previous.get(id);
-    if (before && before.size > info.size) sourceCells.add(key(info.row, info.col));
-  }
-  for (const [id, info] of next) {
-    if (previous.has(id)) continue;
-    const element = findElement(stack, id);
-    if (!element) continue;
+    if (previous.has(id) || swapped.has(cellOf(info))) continue;
+    if (conductor.bringsIn(id)) {
+      // 눈꽃 위에 내려앉는 반쪽: 자라는 것은 악보(poses.ts)가 한다.
+      if (info.size > 1 && oldLevel.tiles[info.row][info.col].isFlake) eat(ctx, spray, id, info, 1, d);
+      continue;
+    }
+    const body = part(elements.get(id), 'body');
     if (info.type === 'snowman') {
-      inner(element).animate([
-        { transform: 'translateY(-30%) scale(0.92, 1.08)', opacity: 0.3, transformOrigin: '50% 100%' },
-        { transform: 'translateY(0) scale(1.12, 0.85)', opacity: 1, transformOrigin: '50% 100%', offset: 0.5 },
-        { transform: 'translateY(0) scale(1, 1)', opacity: 1, transformOrigin: '50% 100%' },
-      ], { duration: d * 2.4, easing: 'ease-out' });
+      build(body, spray, ground, mid(info), cs, d);
       continue;
     }
-    const source = (['up', 'down', 'left', 'right'] as Direction[])
-      .map((dir) => ({ row: info.row + DIR_DELTA[dir].dr, col: info.col + DIR_DELTA[dir].dc }))
-      .find(({ row, col }) => sourceCells.has(key(row, col)));
-    if (source) {
-      const dx = (source.col - info.col) * cellSize;
-      const dy = (source.row - info.row) * cellSize;
-      element.animate([
-        { transform: `translate(${dx}px, ${dy}px) scale(0.6)` },
-        { transform: 'translate(0, 0) scale(1)' },
-      ], { duration: d * 1.8, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1.1)', composite: 'add' });
-      continue;
-    }
-    inner(element).animate([
-      { transform: 'scale(0)', opacity: 0 },
-      { transform: 'scale(1.12)', opacity: 1, offset: 0.7 },
-      { transform: 'scale(1)', opacity: 1 },
+    play(body, [
+      { scale: 0, opacity: 0 },
+      { scale: 1.14, opacity: 1, offset: 0.65 },
+      { scale: 1, opacity: 1 },
     ], { duration: d * 2, easing: 'ease-out' });
   }
-}
 
-function holeAhead(level: Level, at: MotionInfo, recent: RecentMove | undefined): { dr: number; dc: number } | null {
-  const isHole = (dr: number, dc: number) => !!level.tiles[at.row + dr]?.[at.col + dc]?.isHole;
-  if (recent) return isHole(recent.dr, recent.dc) ? { dr: recent.dr, dc: recent.dc } : null;
-  const around = Object.values(DIR_DELTA).filter(({ dr, dc }) => isHole(dr, dc));
-  return around.length === 1 ? around[0] : null;
-}
+  // ── 5. 땅에서 일어난 일: 식음 · 새 눈꽃 · 균열 · 무너짐 · 버튼 · 목적지.
+  if (oldLevel.width === level.width && oldLevel.height === level.height) groundEvents(ctx, spray, d, late);
 
-function makeGhost(layer: HTMLElement, cached: CachedObject, cellSize: number): HTMLElement {
-  const ghost = cached.element.cloneNode(true) as HTMLElement;
-  ghost.removeAttribute('data-motion-id');
-  ghost.style.position = 'absolute';
-  if (cached.cellSize !== cellSize && ghost.firstElementChild) {
-    (ghost.firstElementChild as HTMLElement).style.transform = `scale(${cellSize / cached.cellSize})`;
+  if (phase === 'turn-end') {
+    const player = isLevelCleared(level) ? findPlayerCell(level) : null;
+    if (player) celebrate(ctx, spray, player, d);
   }
-  ghost.style.left = `${cached.left}px`;
-  ghost.style.top = `${cached.top}px`;
-  ghost.style.width = `${cellSize}px`;
-  ghost.style.height = `${cellSize}px`;
-  ghost.style.transform = '';
-  ghost.style.transition = 'none';
-  ghost.style.pointerEvents = 'none';
-  layer.appendChild(ghost);
-  return ghost;
 }
 
-// 터지는 눈에서 튀는 눈송이 — 육각 결정(Grid 의 눈꽃 표식과 같은 결) 여섯 개.
-function burstFlakes(layer: HTMLElement, cached: CachedObject, cellSize: number, d: number): void {
-  const cx = cached.left + cellSize / 2;
-  const cy = cached.top + cellSize / 2;
-  const count = 6;
-  for (let i = 0; i < count; i++) {
-    const angle = (i / count) * Math.PI * 2 - Math.PI / 2 + (i % 2 ? 0.25 : -0.15);
-    const dist = cellSize * (i % 2 ? 0.62 : 0.5);
-    const size = Math.max(8, cellSize * (i % 2 ? 0.24 : 0.3));
-    const flake = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    flake.setAttribute('viewBox', '-10 -10 20 20');
-    flake.setAttribute('width', String(size));
-    flake.setAttribute('height', String(size));
-    flake.setAttribute('class', 'grid-fx-flake');
-    flake.style.left = `${cx - size / 2}px`;
-    flake.style.top = `${cy - size / 2}px`;
-    flake.innerHTML = '<g stroke="#6fa6dc" stroke-width="1.6" stroke-linecap="round" fill="none">'
-      + [0, 60, 120].map((r) => `<g transform="rotate(${r})"><line x1="0" y1="-8" x2="0" y2="8"/>`
-        + '<polyline points="-2.6,-6.2 0,-4 2.6,-6.2"/><polyline points="-2.6,6.2 0,4 2.6,6.2"/></g>').join('')
-      + '</g>';
-    layer.appendChild(flake);
-    const dx = Math.cos(angle) * dist;
-    const dy = Math.sin(angle) * dist;
-    const spin = (i % 2 ? 1 : -1) * 120;
-    flake.animate([
-      { transform: 'translate(0, 0) scale(0.3) rotate(0deg)', opacity: 0 },
-      { transform: `translate(${dx * 0.45}px, ${dy * 0.45}px) scale(1) rotate(${spin * 0.4}deg)`, opacity: 1, offset: 0.25 },
-      { transform: `translate(${dx}px, ${dy + cellSize * 0.12}px) scale(0.85) rotate(${spin}deg)`, opacity: 0 },
-    ], { duration: d * 3, easing: 'cubic-bezier(0.15, 0.7, 0.35, 1)' }).onfinish = () => flake.remove();
+/** 눈꽃이 몸에 들어갈 때까지(틱). */
+const PULL = 0.62;
+const ICE = ['#3aa7ee', '#ffffff', '#8ed4ff'];
+
+/**
+ * 눈꽃을 먹는다: 다가오는 몸이 눈꽃을 빨아들이고, 서리빛으로 빛나며 반짝임이 위로 솟는다. 그동안에도 몸은 계속 가므로
+ * 모두 움직이는 몸을 따라간다. 자라는 것은 부른 쪽의 몫이다.
+ */
+function eat(ctx: FxContext, spray: Spray, id: string, info: MotionInfo, size: number, d: number): void {
+  const { conductor, elements, layer, ground, level, cellSize: cs } = ctx;
+  const cell = { x: info.col + 0.5, y: info.row + 0.5 };
+  // 눈사람과 플레이어는 입으로, 공은 한가운데로.
+  const width = info.type === 'snowball' ? info.half * 2 : bodyWidth(size);
+  const tall = width * PLAYER_TALL;
+  const up = info.type === 'snowball' ? 0 : Math.max(0.06, (1 - tall) / 2) + tall * 0.55 - 0.5;
+  const mouth = (ms: number) => { const at = conductor.middle(id, ms) ?? cell; return { x: at.x, y: at.y - up }; };
+  /** 아직 멀리 있으면(날아오는 반쪽) 가까이 올 때까지 기다린다. */
+  let wait = 0;
+  while (wait < d * 3 && Math.hypot(mouth(wait).x - cell.x, mouth(wait).y + up - cell.y) > 0.56) wait += d / 16;
+
+  const tile = level.tiles[info.row][info.col];
+  const onPlate = !!(tile.isKeyTile || buttonKind(tile) || tile.isSoulSwap || tile.isGoal);
+  const flake = document.createElement('div');
+  flake.className = 'fx-flake';
+  flake.innerHTML = `<div class="art-flake ${onPlate ? 'on-plate' : ''}"><img src="${onPlate ? ART.flakeRing : ART.flake}" alt=""></div>`;
+  layer.appendChild(flake);
+  const steps = 10;
+  play(flake, Array.from({ length: steps + 1 }, (_, k) => {
+    const u = k / steps;
+    const to = mouth(wait + u * PULL * d);
+    const pull = u ** 2;
+    const at = { x: cell.x + (to.x - cell.x) * pull, y: cell.y + (to.y - cell.y) * pull };
+    return {
+      transform: `translate(${(at.x - 0.5) * cs}px, ${(at.y - 0.5) * cs}px) rotate(${170 * pull}deg) scale(${1 - 0.86 * u ** 1.7})`,
+      opacity: u > 0.9 ? 0.7 : 1,
+    };
+  }), { duration: PULL * d, delay: wait, fill: 'backwards' })!.onfinish = () => flake.remove();
+
+  const swallowed = wait + PULL * d * 0.85;
+  const element = elements.get(id);
+  play(part(element, 'lift'), [
+    { filter: 'brightness(1) drop-shadow(0 0 0 rgba(96, 190, 255, 0))' },
+    { filter: `brightness(1.12) drop-shadow(0 0 ${cs * 0.09}px rgba(70, 176, 250, 0.95))`, offset: 0.28 },
+    { filter: 'brightness(1) drop-shadow(0 0 0 rgba(96, 190, 255, 0))' },
+  ], { duration: d * 2.6, delay: swallowed });
+  renumber(element, size, swallowed);
+  play(element?.querySelector('.obj-num'), [
+    { transform: 'scale(1)' }, { transform: 'scale(1.7)', offset: 0.4 }, { transform: 'scale(1)' },
+  ], { duration: d * 2.6, delay: swallowed, easing: 'ease-out' });
+  ring(ground, cell.x * cs, (cell.y + 0.16) * cs, cs * 1.3, 'rgba(96, 188, 250, 0.95)', d * 3, true, swallowed);
+  for (let i = 0; i < 11; i++) {
+    const at = swallowed + d * i * 0.08;
+    const from = mouth(at);
+    const then = mouth(at + 30);
+    spray.twinkle((from.x + rand(-0.55, 0.55) * width) * cs, (from.y + rand(-0.3, 0.5) * width) * cs, ICE[i % ICE.length], at, {
+      x: (then.x - from.x) / 0.03, y: (then.y - from.y) / 0.03,
+    });
+  }
+}
+
+const meltTime = (d: number) => Math.min(560, Math.max(380, d * 3.6));
+
+/** 녹아 작아짐: 겉에 있던 눈이 물이 되어 흘러내리고, 그 안에서 한 치수 작은 몸이 남는다. */
+function meltDown(
+  ctx: FxContext, spray: Spray, element: HTMLElement, info: MotionInfo, from: number, drop: number, d: number, wait: number,
+): void {
+  const { ground, layer, cellSize: cs } = ctx;
+  const ms = meltTime(d);
+  const old = `translateY(${drop}px) scale(${from})`;
+  play(part(element, 'body'), [
+    { translate: `0 ${drop}px`, scale: `${from} ${from}` },
+    { translate: `0 ${drop * 0.5}px`, scale: `${(from + 1) / 2 * 1.04} ${(from + 1) / 2 * 0.88}`, offset: 0.4 },
+    { translate: '0 0', scale: '0.95 1.05', offset: 0.75 },
+    { translate: '0 0', scale: '1 1' },
+  ], { duration: ms, delay: wait, easing: 'ease-out', fill: 'backwards' });
+  renumber(element, info.size + 1, wait + ms * 0.3);
+  play(element.querySelector('.obj-num'), [
+    { transform: 'scale(1)' }, { transform: 'scale(1.9)', offset: 0.45 }, { transform: 'scale(1.7)', offset: 0.7 }, { transform: 'scale(1)' },
+  ], { duration: ms * 1.6, delay: wait, easing: 'ease-out' });
+
+  const shell = element.cloneNode(true) as HTMLElement;
+  shell.removeAttribute('data-motion-id');
+  shell.classList.add('is-ghost', 'is-meltwater');
+  layer.appendChild(shell);
+  hideUntil(shell, wait);
+  play(part(shell, 'body') ?? shell, [
+    { transform: old, opacity: 0.9 },
+    { transform: `translateY(${drop}px) scale(${from * 1.12}, ${from * 0.72})`, opacity: 0.85, offset: 0.35 },
+    { transform: `translateY(${drop}px) scale(${from * 1.3}, ${from * 0.26})`, opacity: 0.85, offset: 0.75 },
+    { transform: `translateY(${drop}px) scale(${from * 1.45}, ${from * 0.04})`, opacity: 0 },
+  ], { duration: ms, delay: wait, easing: 'ease-in' })!.onfinish = () => shell.remove();
+  pool(ground, info, info.size + 1, cs, ms * 1.7, wait);
+  runOff(spray, info, cs, 1, wait);
+}
+
+/** 녹은 물이 발밑에 넓게 퍼졌다가 스며든다. */
+function pool(ground: HTMLElement, at: MotionInfo, size: number, cs: number, ms: number, wait: number): void {
+  const water = document.createElement('img');
+  water.src = ART.puddle;
+  water.alt = '';
+  water.className = 'fx-pool';
+  const { width, height } = puddleSize(size);
+  const w = width * 1.12 * cs;
+  const h = height * 1.25 * cs;
+  water.style.width = `${w}px`;
+  water.style.height = `${h}px`;
+  water.style.left = `${(at.col + 0.5) * cs - w / 2}px`;
+  water.style.top = `${(at.row + 1 - at.foot) * cs - h * 0.52}px`;
+  ground.appendChild(water);
+  hideUntil(water, wait);
+  play(water, [
+    { transform: 'scale(0.2)', opacity: 0.9, easing: 'cubic-bezier(0.1, 0.7, 0.3, 1)' },
+    { transform: 'scale(1)', opacity: 1, offset: 0.35 },
+    { transform: 'scale(1.03)', opacity: 1, offset: 0.7 },
+    { transform: 'scale(0.9)', opacity: 0 },
+  ], { duration: ms, delay: wait })!.onfinish = () => water.remove();
+}
+
+/** 튀는 물방울과 피어오르는 김. */
+function runOff(spray: Spray, at: MotionInfo, cs: number, amount: number, wait: number): void {
+  const x = (at.col + 0.5) * cs;
+  const y = (at.row + 0.5) * cs;
+  spray.burst('drop', x, y, Math.round(11 * amount), { speed: 0.72, up: 1.25, size: 1.5, last: 1.5, delay: wait });
+  spray.steam(x, y - cs * 0.2, Math.round(8 * amount), wait);
+}
+
+function build(body: HTMLElement | null, spray: Spray, ground: HTMLElement, at: { x: number; y: number }, cs: number, d: number): void {
+  play(body, [
+    { translate: '0 -34%', scale: '0.9 1.12' },
+    { translate: '0 0', scale: '1.16 0.82', offset: 0.36 },
+    { translate: '0 0', scale: '0.95 1.06', offset: 0.66 },
+    { translate: '0 0', scale: '1 1' },
+  ], { duration: d * 2.8, easing: 'ease-out' });
+  spray.puffs(at.x, at.y + cs * 0.3, 9, 0.95, d * 0.6);
+  spray.stars(at.x, at.y - cs * 0.1, 6, ['#ffffff', '#bfe3ff'], 0.7);
+  ring(ground, at.x, at.y + cs * 0.28, cs * 1.35, 'rgba(255, 255, 255, 0.95)', d * 3);
+}
+
+/** 겨울 요정이 옛 몸(또는 죽은 자리)에서 떠올라 새 몸으로 들어간다. 도착할 때까지 새 몸은 자고 있다. */
+function flySoul(
+  ctx: FxContext, spray: Spray, from: { row: number; col: number }, to: { row: number; col: number },
+  target: HTMLElement | undefined, sleeping: HTMLElement | null, d: number,
+): void {
+  const { layer, ground, cellSize: cs, particles, memory } = ctx;
+  const distance = Math.hypot(to.row - from.row, to.col - from.col);
+  const ms = Math.min(760, d * (2.4 + Math.min(4, distance) * 0.45));
+  const a = { x: (from.col + 0.5) * cs, y: (from.row + 0.42) * cs };
+  const b = { x: (to.col + 0.5) * cs, y: (to.row + 0.42) * cs };
+  const lift = cs * (0.85 + distance * 0.12);
+  const control = { x: (a.x + b.x) / 2, y: Math.min(a.y, b.y) - lift };
+  const width = cs * 0.62;
+  const height = width / (190 / 260);
+
+  const fairy = document.createElement('img');
+  fairy.src = ART.fairy;
+  fairy.alt = '';
+  fairy.className = 'fx-fairy';
+  fairy.style.width = `${width}px`;
+  fairy.style.height = `${height}px`;
+  layer.appendChild(fairy);
+  const flip = b.x < a.x - 1 ? -1 : 1;
+  const frames: Keyframe[] = [];
+  const steps = 14;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const x = (1 - t) ** 2 * a.x + 2 * (1 - t) * t * control.x + t ** 2 * b.x;
+    const y = (1 - t) ** 2 * a.y + 2 * (1 - t) * t * control.y + t ** 2 * b.y;
+    const scale = 0.45 + 0.55 * Math.sin(Math.PI * Math.min(1, t * 1.12 + 0.04));
+    frames.push({
+      transform: `translate(${x - width / 2}px, ${y - height / 2}px) scale(${scale * flip}, ${scale}) rotate(${(0.5 - t) * -16}deg)`,
+      opacity: t < 0.06 ? 0.4 : t > 0.96 ? 0.35 : 1,
+    });
+  }
+  const flight = fairy.animate(frames, { duration: ms, easing: 'cubic-bezier(0.45, 0.1, 0.5, 0.95)', fill: 'forwards' });
+  spray.motes(a.x, a.y, 9, '#b79bff');
+  ring(ground, a.x, a.y + cs * 0.4, cs * 1.2, 'rgba(176, 140, 255, 0.9)', d * 2.4);
+  particles?.follow(fairy, ms, 16, (x, y) => {
+    particles.emit({
+      kind: 'mote', color: Math.random() < 0.5 ? '#7fe3e6' : '#c4abff', x: x + rand(-0.12, 0.12) * cs, y: y + rand(0, 0.2) * cs,
+      vx: rand(-0.2, 0.2) * cs, vy: rand(0, 0.4) * cs, size: rand(0.1, 0.2) * cs, grow: 0.2, life: rand(300, 520),
+    });
+  });
+
+  const body = part(target, 'body');
+  const hidden = target?.animate([{ opacity: 0 }, { opacity: 0 }], { duration: ms + 400, fill: 'forwards' });
+  let over = false;
+  const land = (arrived: boolean) => {
+    if (over) return;
+    over = true;
+    memory.endFlight = null;
+    flight.cancel();
+    fairy.remove();
+    sleeping?.remove();
+    hidden?.cancel();
+    if (!arrived) return;
+    play(body, [
+      { scale: '1 1' }, { scale: '0.9 1.14', offset: 0.3 }, { scale: '1.08 0.93', offset: 0.62 }, { scale: '1 1' },
+    ], { duration: d * 2.6, easing: 'ease-out' });
+    spray.motes(b.x, b.y, 12, '#7fe3e6', 1.1);
+    spray.stars(b.x, b.y, 5, ['#ffffff', '#c9b6ff'], 0.7);
+    ring(ground, b.x, b.y + cs * 0.4, cs * 1.4, 'rgba(110, 220, 224, 0.95)', d * 3);
+  };
+  flight.onfinish = () => land(true);
+  memory.endFlight = () => land(false);
+}
+
+function groundEvents(ctx: FxContext, spray: Spray, d: number, late: ReadonlyMap<string, number>): void {
+  const { ground, cells, level, oldLevel, cellSize: cs, phase } = ctx;
+  for (let row = 0; row < level.height; row++) {
+    for (let col = 0; col < level.width; col++) {
+      const was = oldLevel.tiles[row][col];
+      const is = level.tiles[row][col];
+      if (was === is) continue;
+      const cell = cells[row * level.width + col];
+      const x = (col + 0.5) * cs;
+      const y = (row + 0.5) * cs;
+      const wait = late.get(`${row},${col}`) ?? 0;
+
+      // 다 녹은 몸이 남긴 물이 보인 다음에, 눌려 깨진 공은 깨진 다음에 언다.
+      if (was.isWarm && !is.isWarm) cooling(ground, row, col, cs, phase === 'turn-end' ? meltTime(d) * 0.8 : d * 2.4, wait);
+
+      if (!was.isFlake && is.isFlake) {
+        play(cell?.querySelector('.art-flake > img') ?? null, [
+          { transform: 'scale(0.2) rotate(-60deg)', opacity: 0 },
+          { transform: 'scale(1.14) rotate(6deg)', opacity: 1, offset: 0.6 },
+          { transform: 'scale(1) rotate(0deg)', opacity: 1 },
+        ], { duration: d * 2.4, delay: wait, fill: 'backwards', easing: SPRING });
+      }
+
+      if (is.isCrack && is.crackArmed && !was.crackArmed) {
+        play(cell?.querySelector('.art-crack') ?? null, [
+          { transform: 'translate(0, 0)' }, { transform: `translate(${cs * 0.03}px, 0)` }, { transform: `translate(${-cs * 0.03}px, ${cs * 0.02}px)` },
+          { transform: `translate(${cs * 0.02}px, ${-cs * 0.02}px)` }, { transform: 'translate(0, 0)' },
+        ], { duration: d * 2 });
+        spray.burst('shard', x, y + cs * 0.1, 5, { speed: 0.5, size: 0.7, up: 0.9 });
+      }
+
+      if (is.isHole && !was.isHole) {
+        play(cell?.querySelector('.art-hole') ?? null, [
+          { transform: 'scale(0.55)', opacity: 0 }, { transform: 'scale(1.04)', opacity: 1, offset: 0.55 }, { transform: 'scale(1)', opacity: 1 },
+        ], { duration: d * 2.6, easing: 'ease-out' });
+        spray.burst('shard', x, y, 12, { speed: 0.75, size: 1.25, up: 1.3 });
+        spray.rim(x, y, 10);
+      }
+
+      const button = buttonKind(is);
+      if (is.isKeyTile || button) {
+        const pressed = isButtonPressed(level, row, col);
+        if (pressed !== isButtonPressed(oldLevel, row, col)) {
+          const color = button ? GROUP_PALETTES[buttonColor(is, button)].wall.fill : '#3fd07c';
+          if (pressed) ring(ground, x, y, cs * 1.5, color, d * 3, false);
+        }
+      }
+
+      if (is.isGoal && goalOpen(level) && !goalOpen(oldLevel)) {
+        spray.stars(x, y, 16, ['#49e58b', '#ffffff', '#ffe27a'], 1.15);
+        ring(ground, x, y, cs * 2.1, 'rgba(80, 232, 140, 0.95)', d * 4.5, false);
+        play(cell?.querySelector('.goal-on') ?? null, [
+          { transform: 'scale(0.6) rotate(-40deg)' }, { transform: 'scale(1.22) rotate(8deg)', offset: 0.55 }, { transform: 'scale(1) rotate(0deg)' },
+        ], { duration: d * 4, easing: 'ease-out' });
+      }
+    }
+  }
+}
+
+// 따뜻한 땅이 식는다: 옛 땅을 덮어 두고, 그 위로 언 땅이 가운데서 퍼진다.
+function cooling(ground: HTMLElement, row: number, col: number, cs: number, ms: number, delay: number): void {
+  const place = (element: HTMLElement) => {
+    element.style.left = `${col * cs}px`;
+    element.style.top = `${row * cs}px`;
+    element.style.setProperty('--tx', String(col % 4));
+    element.style.setProperty('--ty', String(row % 4));
+    ground.appendChild(element);
+  };
+  const warm = document.createElement('div');
+  warm.className = 'fx-ground is-warm';
+  place(warm);
+  const frost = document.createElement('div');
+  frost.className = 'fx-ground is-cold';
+  place(frost);
+  const grow = frost.animate([
+    { clipPath: 'circle(0% at 50% 56%)' },
+    { clipPath: 'circle(76% at 50% 56%)' },
+  ], { duration: ms, delay, easing: 'cubic-bezier(0.35, 0, 0.5, 1)', fill: 'both' });
+  grow.onfinish = () => {
+    warm.remove();
+    frost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: 'forwards' }).onfinish = () => frost.remove();
+  };
+}
+
+function celebrate(ctx: FxContext, spray: Spray, at: { row: number; col: number }, d: number): void {
+  const { layer, ground, elements, level, cellSize: cs, particles } = ctx;
+  const x = (at.col + 0.5) * cs;
+  const y = (at.row + 0.5) * cs;
+  const id = level.objects[at.row][at.col]?.motionId;
+  const element = id ? elements.get(id) : null;
+  const beat = Math.max(d * 2.2, 280);
+  play(part(element, 'lift'), [
+    { translate: '0 0', easing: 'ease-out' },
+    { translate: `0 ${-cs * 0.42}px`, offset: 0.28, easing: 'ease-in' },
+    { translate: '0 0', offset: 0.54, easing: 'ease-out' },
+    { translate: `0 ${-cs * 0.2}px`, offset: 0.76, easing: 'ease-in' },
+    { translate: '0 0' },
+  ], { duration: beat * 2.2, delay: d * 0.6 });
+  play(part(element, 'body'), [
+    { scale: '1 1', rotate: '0deg' }, { scale: '1.1 0.86', rotate: '0deg', offset: 0.08 }, { scale: '0.93 1.12', rotate: '-6deg', offset: 0.28 },
+    { scale: '1.12 0.86', rotate: '0deg', offset: 0.55 }, { scale: '0.96 1.07', rotate: '5deg', offset: 0.76 }, { scale: '1 1', rotate: '0deg' },
+  ], { duration: beat * 2.2, delay: d * 0.6, easing: 'ease-out' });
+  ring(layer, x, y, cs * 2.6, 'rgba(88, 232, 146, 0.95)', beat * 2, false);
+  const rays = document.createElement('div');
+  rays.className = 'fx-rays';
+  rays.style.left = `${x - cs * 1.9}px`;
+  rays.style.top = `${y - cs * 1.9}px`;
+  ground.appendChild(rays);
+  rays.animate([
+    { transform: 'scale(0.2) rotate(0deg)', opacity: 0 },
+    { transform: 'scale(1) rotate(24deg)', opacity: 1, offset: 0.22 },
+    { transform: 'scale(1.04) rotate(60deg)', opacity: 0.85, offset: 0.65 },
+    { transform: 'scale(1.1) rotate(84deg)', opacity: 0 },
+  ], { duration: Math.max(1500, beat * 5), easing: 'ease-out' }).onfinish = () => rays.remove();
+  spray.stars(x, y, 20, ['#49e58b', '#ffe27a', '#ffffff', '#8ad4ff'], 1.5);
+  for (let i = 0; i < 26; i++) {
+    const angle = rand(-Math.PI * 0.92, -Math.PI * 0.08);
+    const speed = rand(2.4, 5.4) * cs;
+    particles?.emit({
+      kind: i % 3 === 0 ? 'star' : 'flake', color: ['#ffe27a', '#49e58b', '#8ad4ff'][i % 3],
+      x: x + Math.cos(angle) * 0.5 * cs, y: y + Math.sin(angle) * 0.62 * cs,
+      vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed, gravity: 4.4 * cs, drag: 0.16, delay: rand(0, 160),
+      size: rand(0.15, 0.3) * cs, grow: 0.7, rotation: rand(0, 3), spin: rand(-5, 5), life: rand(900, 1500),
+    });
   }
 }

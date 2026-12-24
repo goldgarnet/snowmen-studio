@@ -34,10 +34,10 @@ const HAS: Record<CellFeature, (tile: Tile) => boolean> = {
 
 export const BUTTON_FLOOR_MSG = '버튼은 균열·구멍과 같은 칸에 둘 수 없습니다';
 export const SOUL_PLATE_FLOOR_MSG = '영혼 발판은 균열·구멍과 같은 칸에 둘 수 없습니다';
-export const GOAL_FLOOR_MSG = '목표는 균열·구멍과 같은 칸에 둘 수 없습니다';
+export const GOAL_FLOOR_MSG = '목적지는 균열·구멍과 같은 칸에 둘 수 없습니다';
 export const RED_BUTTON_WALL_MSG = 'OR 버튼과 OR 벽은 같은 칸에 둘 수 없습니다';
 export const YELLOW_RED_WALL_MSG = 'AND 벽과 OR 벽은 같은 칸에 둘 수 없습니다';
-export const RED_BUTTON_MIX_MSG = 'OR 버튼은 초록·AND 버튼과 같은 칸에 둘 수 없습니다';
+export const RED_BUTTON_MIX_MSG = 'OR 버튼은 목적지·AND 버튼과 같은 칸에 둘 수 없습니다';
 // A triangle wall and a yellow button/wall cannot share a cell: the map code stores both
 // in the same slot, so the yellow part would silently vanish on save (B-12). Red follows
 // yellow so the two colors read the same.

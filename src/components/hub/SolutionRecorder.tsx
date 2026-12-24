@@ -12,9 +12,10 @@ import {
 } from '../../utils/solution';
 import { soulChangedBody } from '../../utils/level';
 import Grid from '../editor/Grid';
-import { blockedMoveDirection, makeFxCue, type GridFxCue } from '../editor/gridFx';
+import PlayIcon from '../editor/PlayIcon';
+import { makeFxCue, type GridFxCue } from '../editor/gridFx';
 import { ANIMATION_SPEED_STEP, MAX_ANIMATION_SPEED, MIN_ANIMATION_SPEED } from '../../utils/animation';
-import { useTurnPlayback, type PlaybackStep } from '../editor/useTurnPlayback';
+import { atOnce, playbackOf, useTurnPlayback } from '../editor/useTurnPlayback';
 import { useHeldInput, playKeyCommand, type CommandOutcome, type PlayCommand } from '../editor/useHeldInput';
 import { loadAnimationPrefs, saveAnimationPrefs } from '../editor/playPrefs';
 import '../editor/Simulator.css';
@@ -145,24 +146,16 @@ export default function SolutionRecorder({
     };
     setRec({ moves: [...rec.moves, m], states: [...rec.states, nextState] });
 
-    const frames = animatedState.frames ?? [];
-    if (animationEnabled && frames.some(frame => frame.phase === 'movement')) {
-      const bump = blockedMoveDirection(current.level, nextState.level, m);
-      const last = frames.length - 1;
-      enqueue(frames.map((frame, index): PlaybackStep<StepState> => ({
-        display: { level: frame.level, status: index === last ? nextState.status : 'playing', turnCount: nextState.turnCount },
-        cue: makeFxCue(frame.phase, index === 0 ? bump : null),
-        phase: frame.phase,
-      })));
-    } else {
-      // 대기 턴처럼 움직임이 없는 턴도 녹기·크기 변화 연출은 보인다. 막힌 입력(프레임 없음)은 그 방향으로 툭 튕긴다.
-      enqueue([{
-        display: nextState,
-        cue: animationEnabled && m !== 'soul' ? makeFxCue('turn-end', blockedMoveDirection(current.level, nextState.level, m)) : null,
-        phase: null,
-      }]);
+    if (m === 'soul') {
+      enqueue(atOnce(nextState, animationEnabled ? makeFxCue('turn-end') : null));
+      return STOP;
     }
-    if (m === 'soul') return STOP;
+    const frames = animatedState.frames ?? [];
+    enqueue(animationEnabled
+      ? playbackOf(current.level, m, { frames, level: nextState.level }, (level, last) => (
+        last ? nextState : { level, status: 'playing', turnCount: nextState.turnCount }
+      ))
+      : atOnce(nextState));
     const blocked = m !== 'wait' && frames.length === 0;
     return { repeat: !blocked && nextState.status === 'playing' && !soulChangedBody(current.level, nextState.level) };
   }, [animationEnabled, cancelPlayback, enqueue, setRec, show, soulEnabled]);
@@ -310,16 +303,16 @@ export default function SolutionRecorder({
                 턴 {checkpoint.turnCount}부터 이어하기
               </button>
             )}
-            <button className="btn btn-primary" onClick={save} disabled={!cleared || saving}>
+            <button className={`btn btn-primary ${cleared ? 'is-calling' : ''}`} onClick={save} disabled={!cleared || saving}>
               {saving ? '등록 중…' : '풀이 등록'}
             </button>
           </div>
         </div>
 
-        <div className="sim-notice">
+        <div key={state.status} className={`sim-notice ${cleared ? 'is-cleared' : state.status === 'gameover' ? 'is-over' : ''} ${animationEnabled && !playing ? 'is-fresh' : ''}`}>
           {recordedState?.infiniteLoop && '♾️ 무한 루프! 눈덩이가 끝없이 돌다가 멈췄습니다. · '}
           {cleared
-            ? '✅ 맵을 클리어했습니다. “풀이 등록”을 누르면 이 플레이가 저장됩니다.'
+            ? `🎉 클리어! ${state.turnCount}턴 · “풀이 등록”을 누르면 이 플레이가 저장됩니다.`
             : state.status === 'gameover'
               ? checkpoint
                 ? '💀 게임 오버 — 세이브포인트부터 이어할 수 있어요.'
@@ -336,24 +329,24 @@ export default function SolutionRecorder({
             onPointerDown={handleTouchStart}
             onPointerUp={handleTouchEnd}
             onPointerCancel={cancelTouch}>
-            <Grid level={state.level} highlightPlayer animateObjects={playback.busy && animationEnabled} animationDurationMs={playback.durationMs} fxCue={fxCue} fxEnabled={animationEnabled} />
+            <Grid level={state.level} highlightPlayer tickMs={playback.tickMs} fxCue={fxCue} fxEnabled={animationEnabled} />
           </div>
 
           <div className="sim-touch-pad">
             <p className="sim-swipe-hint">스와이프하여 이동 · 두 번 탭하여 대기 · 버튼은 누르고 있으면 계속 갑니다</p>
             <div className="dpad">
-              <button className="dpad-btn dpad-up" {...holdButton('up')} disabled={disabled} aria-label="위">▲</button>
-              <button className="dpad-btn dpad-left" {...holdButton('left')} disabled={disabled} aria-label="왼쪽">◀</button>
-              <button className="dpad-btn dpad-center" {...holdButton('wait')} disabled={disabled} aria-label="대기">⏸</button>
-              <button className="dpad-btn dpad-right" {...holdButton('right')} disabled={disabled} aria-label="오른쪽">▶</button>
-              <button className="dpad-btn dpad-down" {...holdButton('down')} disabled={disabled} aria-label="아래">▼</button>
+              <button className="dpad-btn dpad-up" {...holdButton('up')} disabled={disabled} aria-label="위"><PlayIcon name="up" size={26} /></button>
+              <button className="dpad-btn dpad-left" {...holdButton('left')} disabled={disabled} aria-label="왼쪽"><PlayIcon name="left" size={26} /></button>
+              <button className="dpad-btn dpad-center" {...holdButton('wait')} disabled={disabled} aria-label="대기"><PlayIcon name="pause" size={20} /><span>대기</span></button>
+              <button className="dpad-btn dpad-right" {...holdButton('right')} disabled={disabled} aria-label="오른쪽"><PlayIcon name="right" size={26} /></button>
+              <button className="dpad-btn dpad-down" {...holdButton('down')} disabled={disabled} aria-label="아래"><PlayIcon name="down" size={26} /></button>
             </div>
             <div className="dpad-aux">
               {soulEnabled && (
-                <button onClick={() => dispatch('soul')} disabled={disabled}>🌀 영혼이동 (M)</button>
+                <button onClick={() => dispatch('soul')} disabled={disabled}><PlayIcon name="soul" size={16} /> 영혼 이동 (M)</button>
               )}
-              <button {...holdButton('undo')} disabled={moves.length === 0 || saving}>↩ 되돌리기</button>
-              <button onClick={() => dispatch('reset')} disabled={moves.length === 0 || saving}>⟳ 초기화</button>
+              <button {...holdButton('undo')} disabled={moves.length === 0 || saving}><PlayIcon name="undo" size={16} /> 되돌리기</button>
+              <button onClick={() => dispatch('reset')} disabled={moves.length === 0 || saving}><PlayIcon name="reset" size={16} /> 초기화</button>
             </div>
           </div>
         </div>

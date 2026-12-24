@@ -56,7 +56,7 @@ a { color: var(--accent); }
   height: 36px;
   padding: 0 14px;
   border: 1px solid var(--line);
-  background: #fff;
+  background: var(--surface);
   color: var(--text-dim);
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -78,11 +78,11 @@ a { color: var(--accent); }
 .btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; }
 
 .btn-danger {
-  background: #fff;
-  border-color: #f0d5d3;
+  background: var(--surface);
+  border-color: color-mix(in srgb, var(--danger) 25%, var(--surface));
   color: var(--danger);
 }
-.btn-danger:hover:not(:disabled) { background: #fdf1f0; border-color: #ecc4c1; }
+.btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--danger) 8%, var(--surface)); border-color: color-mix(in srgb, var(--danger) 36%, var(--surface)); }
 
 .btn-ghost {
   background: transparent;
@@ -103,7 +103,7 @@ a { color: var(--accent); }
 .field-select {
   width: 100%;
   padding: 10px 13px;
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 11px;
   color: var(--text);

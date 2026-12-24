@@ -8,234 +8,565 @@
   min-height: 0;
 }
 
-.grid {
-  display: grid;
-  border: 1px solid #cdddec;
-  border-radius: 12px;
+/* The board. --cs is the side of one cell in px; every size below comes from it.
+   Drawing order inside (terrain.ts rowZ): 0–3 ground · 10·(row+1)+n things standing in a row ·
+   390+ editor marks · 500+ effects. */
+.grid-stack {
+  --cs: 40px;
+  --ink: #22385c;
+  position: relative;
+  flex: none;
+  isolation: isolate;
   user-select: none;
-  /* Clip cells to the rounded border so the four corner cells appear rounded
-     (instead of square cells poking out past a separate rounded-border layer).
-     Grid overlays (laser beams, arches, edge-hit strips) live in .grid-stack,
-     OUTSIDE .grid, so they are never clipped. */
-  overflow: hidden;
-  position: relative;
-  box-shadow: 0 18px 46px -24px rgba(40, 70, 110, 0.45), 0 0 0 4px var(--board-ring, rgba(255, 255, 255, 0.5));
-  background: #eef4fa;
 }
-
-.grid-cell {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+.grid-stack.editable {
   cursor: pointer;
-  border-right: 1px solid rgba(100, 120, 140, 0.35);
-  border-bottom: 1px solid rgba(100, 120, 140, 0.35);
-  box-sizing: border-box;
-}
-.grid.editable {
   /* The editor owns one-finger drags; don't let the browser turn them into a
      page scroll or a synthetic click after the gesture ends. */
   touch-action: none;
 }
 
-/* Thumbnail mode: a calm, non-interactive miniature of the real board. */
-.grid.thumb {
-  box-shadow: none;
-  border-radius: 8px;
-  border-color: #d3e1ef;
-}
-.grid.thumb .grid-cell { cursor: default; }
-.grid.thumb .grid-cell:hover { outline: none; }
-.grid.thumb .goal-overlay,
-.grid.thumb .flake-overlay { animation: none; }
+.grid { display: grid; position: relative; }
 
-.grid-cell.warm {
-  background: #f5e6c8;
-}
+/* ───────── ground ───────── */
 
-.grid-cell.cool {
-  background: #d0e8f8;
+.grid-cell, .fx-ground.is-cold {
+  background: #cadff3 url('../../assets/board/floor_cold.webp');
+  background-size: calc(var(--cs) * 4) calc(var(--cs) * 4);
+  background-position: calc(var(--cs) * var(--tx, 0) * -1) calc(var(--cs) * var(--ty, 0) * -1);
 }
-
-/* The storage grid stays rectangular, but void cells are not part of the board. */
-.grid.non-rect {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-}
-.grid-cell.void {
-  background: transparent !important;
-  border-color: transparent !important;
-}
-.grid.editable .grid-cell.void {
-  background-color: rgba(75, 92, 112, 0.055) !important;
-  background-image: linear-gradient(45deg, rgba(75, 92, 112, 0.08) 25%, transparent 25%, transparent 75%, rgba(75, 92, 112, 0.08) 75%),
-    linear-gradient(45deg, rgba(75, 92, 112, 0.08) 25%, transparent 25%, transparent 75%, rgba(75, 92, 112, 0.08) 75%);
-  background-position: 0 0, 6px 6px;
-  background-size: 12px 12px;
-}
-.grid.editable .grid-cell.void:hover {
-  outline: 2px dashed #7f98b3;
-  outline-offset: -3px;
-}
-
-/* Hole: the cell reads as absent (a void), not a colored tile. Dark fill + dark grid
-   lines so adjacent holes merge into one gap. */
-.grid-cell.hole {
-  background: #07070c !important;
-  border-right-color: rgba(0, 0, 0, 0.55);
-  border-bottom-color: rgba(0, 0, 0, 0.55);
-}
-
-.grid-cell.shaded {
-  background: #8a9ab0 !important;
-}
-
-.grid-cell.warm.shaded {
-  background: #b0a08a !important;
-}
-
-.grid-cell.flake {
-  background: #d8eeff;
-}
-/* 그늘진 따뜻한 칸에서 부서진 눈꽃 — 칸은 따뜻한 채다(볕이 들면 녹는다, 2026-11-13). */
-.grid-cell.warm.flake {
-  background: #f5e6c8;
-}
-
-.grid-cell.goal {
-  background: linear-gradient(135deg, rgba(60, 200, 100, 0.18), rgba(40, 180, 80, 0.08));
-}
-
-/* Goal disabled by uncovered key footplates: muted grey instead of green. */
-.grid-cell.goal.goal-locked {
-  background: linear-gradient(135deg, rgba(120, 134, 148, 0.22), rgba(90, 100, 112, 0.1));
-}
-
-.grid-cell.row-arch,
-.grid-cell.col-arch {
-  background: #95a0b0;
-}
-
-/* Footplate accents — inset borders so the underlying warm/cool color still shows. */
-.grid-cell.soul {
-  box-shadow: inset 0 0 0 2px rgba(168, 108, 255, 0.55);
-}
-.grid-cell.key {
-  box-shadow: inset 0 0 0 2px rgba(63, 191, 106, 0.5);
-}
-.grid-cell.ybutton {
-  box-shadow: inset 0 0 0 2px var(--group-ring);
-}
-.grid-cell.rbutton {
-  box-shadow: inset 0 0 0 2px var(--group-ring);
-}
-.grid-cell.soul.key {
-  box-shadow: inset 0 0 0 2px rgba(168, 108, 255, 0.55), inset 0 0 0 4px rgba(63, 191, 106, 0.45);
-}
-
-.grid:not(.edge-mode) .grid-cell:hover {
-  outline: 2px solid #5a9fd4;
-  outline-offset: -2px;
-  z-index: 1;
-}
-.grid.move-dragging .grid-cell:hover {
-  outline: none;
-  z-index: auto;
-}
-
-.tile-overlay {
-  position: absolute;
-  top: 0;
-  left: 0;
-  pointer-events: none;
-  z-index: 1;
-}
-
-.goal-overlay {
-  animation: goal-pulse 2.5s ease-in-out infinite;
-}
-
-@keyframes goal-pulse {
-  0%, 100% { opacity: 0.7; }
-  50% { opacity: 1; }
-}
-
-.flake-overlay {
-  animation: flake-shimmer 3s ease-in-out infinite;
-}
-
-/* 버튼 위 눈꽃은 깜빡이며 흐려지지 않게 — 늘 또렷하게. */
-.flake-overlay.flake-on-button { animation: none; opacity: 1; }
-
-@keyframes flake-shimmer {
-  0%, 100% { opacity: 0.6; }
-  50% { opacity: 1; }
-}
-
-.object {
+.grid-cell {
+  --ot: 0; --or: 0; --ob: 0; --ol: 0;
   position: relative;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  box-sizing: border-box;
+  border-radius: calc(var(--cs) * 0.14 * min(var(--ot), var(--ol))) calc(var(--cs) * 0.14 * min(var(--ot), var(--or)))
+    calc(var(--cs) * 0.14 * min(var(--ob), var(--or))) calc(var(--cs) * 0.14 * min(var(--ob), var(--ol)));
 }
+.grid-cell.o-t { --ot: 1; }
+.grid-cell.o-r { --or: 1; }
+.grid-cell.o-b { --ob: 1; }
+.grid-cell.o-l { --ol: 1; }
 
-.player-highlight {
-  filter: drop-shadow(0 0 5px rgba(80, 160, 255, 0.7));
-}
-
-.melting {
-  opacity: 0.8;
-}
-
-.melting-sweat {
-  animation: sweat-drip 1.5s ease-in-out infinite;
-}
-
-@keyframes sweat-drip {
-  0%, 100% { opacity: 0.5; }
-  50% { opacity: 1; }
-}
-
-/* Edge click strips: shown for all edges in edge-mode, or only for existing
-   arches while editing tiles. The container ignores pointer events so the
-   empty area never blocks the grid; each strip opts back in below. */
-.edge-hit {
-  z-index: 6;
-  pointer-events: auto;
-  cursor: pointer;
-  background: rgba(255, 200, 80, 0.0);
-  border-radius: 3px;
-  transition: background 0.1s ease;
-}
-
-.edge-hit:hover {
-  background: rgba(255, 200, 80, 0.45);
-}
-
-/* Selection overlay on each selected cell */
-.cell-selection-overlay {
+/* Cell borders, a light checker to count cells by, and the rim of the slab. */
+.grid-cell::after {
+  content: '';
   position: absolute;
   inset: 0;
-  background: rgba(80, 160, 255, 0.22);
-  border: 1.5px solid rgba(120, 190, 255, 0.85);
-  box-sizing: border-box;
+  z-index: 0;
+  border-radius: inherit;
   pointer-events: none;
-  z-index: 5;
+  box-shadow:
+    inset 0 calc(var(--ot) * 1.6px) 0 rgba(255, 255, 255, 0.95),
+    inset calc(var(--ol) * 1.6px) 0 0 rgba(255, 255, 255, 0.9),
+    inset calc(var(--or) * -1.6px) 0 0 rgba(255, 255, 255, 0.75),
+    inset 0 0 0 0.5px rgba(70, 108, 158, 0.26);
+}
+.grid-cell.alt::after { background: rgba(255, 255, 255, 0.24); }
+.grid-cell.alt.warm::after { background: rgba(255, 255, 255, 0.13); }
+
+/* The front face of the slab: one strip per run of cells with nothing below them. */
+.slab {
+  position: absolute;
+  z-index: -1;
+  background: linear-gradient(to bottom, #8fb6db 68%, #6f9bc6 78%, #5a85b3);
+  box-shadow: 0 calc(var(--cs) * 0.12) calc(var(--cs) * 0.26) rgba(24, 52, 96, 0.3);
 }
 
-/* Move-drag ghost: adjacent selected destination cells share one outline. */
-.move-ghost {
-  border: 2px dashed rgba(255, 220, 100, 0.95);
-  border-radius: 4px;
-  background: rgba(255, 220, 100, 0.10);
+.grid-cell.void { background: none; }
+.grid-cell.void::after { display: none; }
+.editable .grid-cell.void {
+  background: conic-gradient(rgba(75, 100, 135, 0.11) 25%, transparent 0 50%, rgba(75, 100, 135, 0.11) 0 75%, transparent 0) 0 0 / 14px 14px;
+  background-color: rgba(75, 100, 135, 0.05);
+}
+
+/* Warm, thawed ground. It fills its cell to the border, and a brown edge marks the border to cold ground. */
+.warm-patch, .fx-ground.is-warm {
+  background: #edbf82 url('../../assets/board/floor_warm.webp');
+  background-size: calc(var(--cs) * 4) calc(var(--cs) * 4);
+  background-position: calc(var(--cs) * var(--tx, 0) * -1) calc(var(--cs) * var(--ty, 0) * -1);
+}
+.warm-patch {
+  --et: 0; --er: 0; --eb: 0; --el: 0;
+  --edge: max(1.2px, calc(var(--cs) * 0.045));
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+.warm-patch::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 calc(var(--et) * var(--edge)) 0 #8f5a26,
+    inset calc(var(--el) * var(--edge)) 0 0 #a56a30,
+    inset calc(var(--er) * -1 * var(--edge)) 0 0 #a56a30,
+    inset 0 calc(var(--eb) * -1 * var(--edge)) 0 #b97b3c,
+    inset 0 calc(var(--et) * var(--cs) * 0.12) calc(var(--et) * var(--cs) * 0.07) calc(var(--et) * var(--cs) * -0.03) rgba(112, 62, 18, 0.5);
+}
+.e-t { --et: 1 !important; }
+.e-r { --er: 1 !important; }
+.e-b { --eb: 1 !important; }
+.e-l { --el: 1 !important; }
+
+.shade-patch {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  /* Multiplied, so shaded snow stays blue and shaded earth stays brown. */
+  background: #a196b4;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+.contact-shadow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 26%;
+  z-index: 0;
+  background: linear-gradient(to bottom, rgba(24, 42, 80, 0.36), rgba(24, 42, 80, 0));
+}
+
+/* ───────── ground art ───────── */
+
+.grid-stack img { display: block; -webkit-user-drag: none; pointer-events: none; }
+.art-svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; pointer-events: none; z-index: 1; }
+
+.art-goal, .art-soul, .art-plate, .art-flake, .art-crack, .art-hole, .art-frame {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.art-goal, .art-soul, .art-plate, .art-crack, .art-hole { z-index: 1; }
+.art-goal img, .art-soul img { position: absolute; inset: 7%; width: 86%; height: 86%; }
+.goal-glow, .soul-glow {
+  position: absolute;
+  inset: -16%;
+  border-radius: 50%;
+}
+.goal-glow { background: radial-gradient(closest-side, rgba(70, 240, 140, 0.62), rgba(70, 240, 140, 0) 96%); }
+.goal-on, .goal-off, .goal-glow { transition: opacity 0.35s ease; }
+.art-goal.is-active .goal-off, .art-goal.is-locked .goal-on, .art-goal.is-locked .goal-glow { opacity: 0; }
+.soul-glow { background: radial-gradient(closest-side, rgba(160, 112, 255, 0.55), rgba(160, 112, 255, 0) 96%); }
+
+.plate-body {
+  position: absolute;
+  inset: 8%;
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+.plate-body::before {
+  content: '';
+  position: absolute;
+  inset: 6% 3% -4%;
+  border-radius: 34%;
+  background: rgba(24, 44, 84, 0.34);
+  filter: blur(calc(var(--cs) * 0.035));
+  transition: opacity 0.12s ease;
+}
+.art-plate img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.art-plate b {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: calc(var(--cs) * 0.34);
+  font-weight: 800;
+  line-height: 1;
+}
+.art-plate.is-goal b { font-size: calc(var(--cs) * 0.3); padding-top: 6%; }
+.art-plate.is-pressed .plate-body {
+  transform: translateY(3%) scale(0.95);
+  filter: brightness(0.9) drop-shadow(0 0 calc(var(--cs) * 0.07) var(--glow)) drop-shadow(0 0 calc(var(--cs) * 0.03) var(--glow));
+}
+.art-plate.is-pressed .plate-body::before { opacity: 0; }
+
+.art-flake { z-index: 1; }
+.art-flake > img {
+  position: absolute;
+  inset: 11%;
+  width: 78%;
+  height: 78%;
+  filter: drop-shadow(0 calc(var(--cs) * 0.025) calc(var(--cs) * 0.02) rgba(16, 36, 76, 0.35));
+}
+/* Around a button: past its rim, and never faint. */
+.art-flake.on-plate { z-index: 2; }
+.art-flake.on-plate > img { inset: 0; width: 100%; height: 100%; filter: none; }
+
+.art-crack img { width: 100%; height: 100%; }
+
+.art-hole {
+  overflow: hidden;
+  background: radial-gradient(120% 100% at 50% 100%, #050912 30%, #0f1b33 78%, #1a2c4c);
+  box-shadow: 0 0 0 calc(var(--cs) * 0.018) rgba(255, 255, 255, 0);
+}
+.hole-wall {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 36%;
+  background: linear-gradient(to bottom, #dcecfa 0 12%, #8fb3d6 14%, #56799f 46%, rgba(16, 28, 52, 0));
+}
+.hole-side { position: absolute; top: 0; bottom: 0; width: 13%; }
+.hole-side.left { left: 0; background: linear-gradient(to right, #5f82a9, rgba(16, 28, 52, 0)); }
+.hole-side.right { right: 0; background: linear-gradient(to left, #5f82a9, rgba(16, 28, 52, 0)); }
+.hole-lip { position: absolute; left: 0; right: 0; bottom: 0; height: 6%; background: linear-gradient(to top, rgba(222, 238, 252, 0.95), rgba(222, 238, 252, 0)); }
+
+.art-tunnel-floor {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: linear-gradient(to bottom, rgba(22, 36, 72, 0.5), rgba(22, 36, 72, 0.2) 60%);
+}
+.art-tunnel-floor.is-vertical { background: linear-gradient(to right, rgba(22, 36, 72, 0.46), rgba(22, 36, 72, 0.16) 45%, rgba(22, 36, 72, 0.16) 55%, rgba(22, 36, 72, 0.46)); }
+.tunnel-side {
+  position: absolute;
   box-sizing: border-box;
+  background: #73879f url('../../assets/board/wall_top.webp');
+  background-size: calc(var(--cs) * 4) calc(var(--cs) * 4);
+  background-position: calc(var(--cs) * var(--tx, 0) * -1) calc(var(--cs) * var(--ty, 0) * -1);
+}
+.tunnel-side.left, .tunnel-side.right { top: 0; bottom: 0; width: 17%; }
+.tunnel-side.left { left: 0; border-right: max(1px, calc(var(--cs) * 0.03)) solid var(--ink); box-shadow: inset calc(var(--cs) * 0.045) 0 0 #fff; }
+.tunnel-side.right { right: 0; border-left: max(1px, calc(var(--cs) * 0.03)) solid var(--ink); box-shadow: inset calc(var(--cs) * -0.045) 0 0 #fff; }
+.tunnel-side.back { left: 0; right: 0; top: 0; height: 26%; background: linear-gradient(to bottom, #fff 0 16%, #7f94b2 17% 42%, #4b5d7e 43% 90%, var(--ink) 91%); }
+.tunnel-side.front { left: 0; right: 0; bottom: 0; height: 17%; border-top: max(1px, calc(var(--cs) * 0.03)) solid var(--ink); box-shadow: inset 0 calc(var(--cs) * 0.045) 0 #fff; }
+
+/* AND/OR walls. The near side is the same drawing again, from the lower inner corners down, over the thing inside.
+   Nothing shows below the foot of the wall, so an opening wall sinks into the ground. */
+.frame-solid { clip-path: inset(-30% -10% 0 -10%); }
+.frame-solid.is-near { clip-path: inset(var(--near) -10% 0 -10%); }
+.frame-solid > g { transition: transform 0.24s cubic-bezier(0.5, 0, 0.8, 0.6), opacity 0.08s ease 0.18s; }
+.frame-trace { transition: opacity 0.2s ease; }
+.art-frame.is-closed .frame-trace { opacity: 0; }
+.art-frame.is-open .frame-solid > g { transform: translateY(var(--sink)); opacity: 0; }
+.art-frame.is-closed .frame-solid > g { transition: transform 0.26s cubic-bezier(0.2, 0.9, 0.3, 1.35), opacity 0.05s; }
+/* What lies on the ground inside: in the middle of the opening, with numbers as large as they fit.
+   --shift, --drop, --fit: a wall that makes room for an arch (CellArt.tsx frameRoom). */
+.in-frame { position: absolute; inset: 0; z-index: 1; transform: translateX(var(--shift, 0%)) scale(0.66); transition: transform 0.2s ease; pointer-events: none; }
+.in-frame.is-closed { transform: translate(var(--shift, 0%), calc(var(--drop, 0%) - 17.5%)) scale(calc(0.52 * var(--fit, 1))); }
+.in-frame .art-plate b { font-size: calc(var(--cs) * 0.46); }
+.in-frame .art-plate.is-goal b { font-size: calc(var(--cs) * 0.4); }
+
+/* A covered button or soul plate: the border of its cell keeps the color. */
+.plate-ring {
+  position: absolute;
+  inset: 2.5%;
+  z-index: 1;
+  border: max(1.5px, calc(var(--cs) * 0.045)) solid;
+  border-radius: 16%;
+  box-sizing: border-box;
+  pointer-events: none;
+}
+
+/* Stone walls */
+.art-wall { position: absolute; inset: 0; overflow: hidden; background: #73879f; }
+/* Reach a hair under the next wall: the page zoom puts cell borders between screen pixels. */
+.art-wall:not(.t) { top: -0.6px; }
+.art-wall:not(.r) { right: -0.6px; }
+.art-wall:not(.b) { bottom: -0.6px; }
+.art-wall:not(.l) { left: -0.6px; }
+.wall-top {
+  position: absolute;
+  inset: 0;
+  background: url('../../assets/board/wall_top.webp');
+  background-size: calc(var(--cs) * 4) calc(var(--cs) * 4);
+  background-position: calc(var(--cs) * var(--tx, 0) * -1) calc(var(--cs) * var(--ty, 0) * -1);
+}
+.wall-front {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 38%;
+  background: linear-gradient(to bottom, rgba(14, 24, 48, 0.12), rgba(14, 24, 48, 0.55)), url('../../assets/board/wall_front.webp');
+  background-size: auto, calc(var(--cs) * 2) calc(var(--cs) * 2);
+  background-position: 0 0, calc(var(--cs) * var(--tx, 0) * -1) 0;
+}
+.wall-front svg { position: absolute; left: 0; top: -9%; width: 100%; height: 46%; }
+.wall-snow { position: absolute; left: 0; top: 0; width: 100%; height: 24%; }
+.art-wall::after {
+  --w: max(1px, calc(var(--cs) * 0.026));
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 calc(var(--wt, 0) * var(--w)) 0 rgba(34, 56, 92, 0.55),
+    inset calc(var(--wl, 0) * var(--w)) 0 0 rgba(34, 56, 92, 0.75),
+    inset calc(var(--wr, 0) * -1 * var(--w)) 0 0 rgba(34, 56, 92, 0.75),
+    inset 0 calc(var(--wb, 0) * -1 * var(--w)) 0 rgba(20, 34, 62, 0.9);
+}
+.art-wall.t { --wt: 1; }
+.art-wall.r { --wr: 1; }
+.art-wall.b { --wb: 1; }
+.art-wall.l { --wl: 1; }
+
+/* Corner walls */
+.art-wedge { position: absolute; inset: 0; pointer-events: none; }
+.art-wedge.is-right { transform: scaleX(-1); }
+.art-wedge svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; fill: none; }
+.wedge-stone {
+  position: absolute;
+  inset: 0;
+  background: #73879f url('../../assets/board/wall_top.webp');
+  background-size: calc(var(--cs) * 4) calc(var(--cs) * 4);
+  background-position: calc(var(--cs) * var(--tx, 0) * -1) calc(var(--cs) * var(--ty, 0) * -1);
+}
+
+/* 버튼 요구 질량 — 물체가 올라가 있을 때 칸 오른쪽 아래. 눌렸으면 칠한다. */
+.mass-badge {
+  position: absolute;
+  right: 1%;
+  bottom: 1%;
+  width: max(13px, 33%);
+  height: max(13px, 33%);
+  overflow: visible;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1px rgba(10, 24, 54, 0.4));
+}
+/* 물체 밑에 깔린 눈꽃 — 칸 왼쪽 아래. */
+.flake-badge {
+  position: absolute;
+  left: 1%;
+  bottom: 1%;
+  width: max(12px, 34%);
+  height: max(12px, 34%);
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #ffffff;
+  border: max(1px, calc(var(--cs) * 0.022)) solid #4a86cf;
+  box-sizing: border-box;
+  filter: drop-shadow(0 1px 1px rgba(10, 24, 54, 0.4));
+  pointer-events: none;
+}
+.flake-badge img { width: 88%; height: 88%; }
+
+.arch { position: absolute; pointer-events: none; }
+.art-arch { display: block; width: 100%; height: 100%; overflow: visible; }
+
+/* ───────── things on the board ───────── */
+
+.object-layer { position: absolute; inset: 0; pointer-events: none; }
+.object { position: absolute; left: 0; top: 0; width: var(--cs); height: var(--cs); pointer-events: none; }
+/* 칸 안에서 서는 자리. --foot: 발밑이 칸 아래 변에서 얼마나 위인가(칸 비율, assets.ts footLine).
+   모서리 벽이 있으면 빈 쪽으로 비켜 서고, 가로 터널이면 앞벽 뒤로 물러서고, 닫힌 색 벽 안이면 틀 안에 들어가는 크기가 된다. */
+.obj-seat { --foot: 0.06; position: absolute; inset: 0; transform-origin: 50% calc(100% - var(--foot) * 100%); }
+.obj-seat.by-wedge-br { translate: -9% -6%; scale: 0.92; }
+.obj-seat.by-wedge-bl { translate: 9% -6%; scale: 0.92; }
+.obj-seat.by-wedge-tr { translate: -9% 3%; scale: 0.92; }
+.obj-seat.by-wedge-tl { translate: 9% 3%; scale: 0.92; }
+.obj-seat.in-tunnel { translate: 0 min(0%, var(--foot) * 100% - 16%); }
+.obj-seat.is-framed { translate: var(--shift, 0%) calc(var(--foot) * 57% - 43.5% + var(--drop, 0%)); scale: calc(0.67 * var(--fit, 1)); }
+.is-framed .obj-num, .is-framed .tree-num { scale: 1.25; transform-origin: 50% 70%; }
+.obj-lift {
+  position: absolute;
+  inset: 0 0 calc(var(--foot) * 100%);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.obj-lift.is-flat { inset: 0; }
+.obj-body { position: relative; flex: none; transform-origin: 50% 100%; }
+.obj-img { transform-origin: 50% 100%; }
+.obj-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--foot) * 100% - 6%);
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(20, 40, 80, 0.55), rgba(20, 40, 80, 0.34) 58%, rgba(20, 40, 80, 0));
+}
+.obj-num {
+  position: absolute;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-weight: 800;
+  line-height: 1;
+  color: #33568c;
+}
+.obj-player .obj-num { color: #1d5c70; }
+.tree-num {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 24%;
+  text-align: center;
+  font-weight: 800;
+  line-height: 1;
+  color: #fff;
+  -webkit-text-stroke: calc(var(--cs) * 0.05) #17503f;
+  paint-order: stroke fill;
+}
+.obj-ring {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: calc(var(--foot) * 100% - 9%);
+  height: 32%;
+  border-radius: 50%;
+  border: max(1.5px, calc(var(--cs) * 0.034)) solid rgba(24, 188, 190, 0.85);
+  background: radial-gradient(closest-side, rgba(70, 224, 224, 0.1), rgba(70, 224, 224, 0.42));
+  box-sizing: border-box;
+}
+
+.ball { position: relative; border-radius: 50%; overflow: hidden; }
+.ball-skin, .ball-shade { position: absolute; inset: 0; border-radius: 50%; }
+/* 겉의 눈은 칸을 따라 돈다: 구르는 동안에는 board/conductor.ts 가 같은 셈(칸 × 0.9)으로 이어 간다. */
+.ball-skin {
+  background: #f1f7ff url('../../assets/board/ball_surface.webp');
+  background-size: calc(var(--cs) * 0.62) calc(var(--cs) * 0.62);
+  background-position: calc(var(--col, 0) * var(--cs) * 0.9) calc(var(--row, 0) * var(--cs) * 0.9);
+}
+.ball-shade {
+  background:
+    radial-gradient(circle at 33% 25%, rgba(255, 255, 255, 1) 0, rgba(255, 255, 255, 0.6) 15%, rgba(255, 255, 255, 0) 38%),
+    radial-gradient(circle at 60% 88%, rgba(214, 234, 255, 0.55) 0, rgba(214, 234, 255, 0) 24%),
+    radial-gradient(circle at 36% 28%, rgba(255, 255, 255, 0) 38%, rgba(150, 184, 234, 0.55) 66%, rgba(96, 136, 206, 0.8) 92%, rgba(74, 112, 184, 0.85));
+  box-shadow: inset 0 0 0 max(1px, calc(var(--cs) * 0.024)) var(--ink);
+}
+
+.ball-crack { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* Melting: this body loses a size at the end of the turn unless it leaves the sun. */
+.melt-puddle { position: absolute; left: 50%; translate: -50% 0; transform-origin: 50% 60%; }
+.melt-wet {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to top, rgba(40, 150, 226, 0.92), rgba(74, 176, 238, 0.64) 24%, rgba(110, 200, 246, 0.26) 42%, rgba(140, 214, 250, 0) 56%);
+  mask-size: 100% 100%;
+}
+.melt-drips { position: absolute; inset: 0; }
+.melt-drips img { --d: calc(var(--cs) * 0.15); --fall: 0.3; position: absolute; width: var(--d); height: calc(var(--d) * 1.3); }
+.size-1 .melt-drips img { --d: calc(var(--cs) * 0.12); --fall: 0.16; }
+.melt-drips img.a { left: calc(var(--d) * -0.35); top: 34%; }
+.melt-drips img.b { right: calc(var(--d) * -0.35); top: 46%; }
+.melt-drips img.c { --fall: 0.08; left: calc(var(--d) * -0.2); top: 68%; }
+.melt-drips img.d { --fall: 0.06; right: calc(var(--d) * -0.15); top: 72%; }
+/* Steam beside the head. */
+.melt-drips i {
+  position: absolute;
+  top: calc(var(--cs) * -0.1);
+  width: calc(var(--cs) * 0.13);
+  height: calc(var(--cs) * 0.3);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 24'%3E%3Cpath d='M5 22C0 18 9.6 14 5 10C1.4 6.8 7 4.4 5 2' fill='none' stroke='%237d95b5' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M5 22C0 18 9.6 14 5 10C1.4 6.8 7 4.4 5 2' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.melt-drips i.a { left: 0; }
+.melt-drips i.b { right: 0; top: calc(var(--cs) * -0.16); }
+.melting .obj-num { -webkit-text-stroke: calc(var(--cs) * 0.055) #fff; paint-order: stroke fill; }
+.obj-player.melting .obj-img { filter: drop-shadow(0 0 calc(var(--cs) * 0.05) rgba(255, 112, 60, 0.9)); }
+
+.skin-asleep { filter: drop-shadow(0 0 1.5px rgba(106, 170, 255, 0.9)); }
+
+/* ───────── laser beams ───────── */
+
+.beam-ray { position: absolute; pointer-events: none; }
+.beam-ray.is-h {
+  background: linear-gradient(to bottom, rgba(255, 70, 20, 0) 4%, rgba(255, 74, 24, 0.5) 34%, #ff8a3c 42%, #fff4d8 47% 53%, #ff8a3c 58%, rgba(255, 74, 24, 0.5) 66%, rgba(255, 70, 20, 0) 96%);
+}
+.beam-ray.is-v {
+  background: linear-gradient(to right, rgba(255, 70, 20, 0) 4%, rgba(255, 74, 24, 0.5) 34%, #ff8a3c 42%, #fff4d8 47% 53%, #ff8a3c 58%, rgba(255, 74, 24, 0.5) 66%, rgba(255, 70, 20, 0) 96%);
+}
+.beam-ray i { position: absolute; inset: 0; opacity: 0.55; }
+.beam-ray.is-h i { --run: 1; background: repeating-linear-gradient(to right, rgba(255, 255, 255, 0) 0 calc(var(--cs) * 0.3), rgba(255, 255, 255, 0.9) calc(var(--cs) * 0.42), rgba(255, 255, 255, 0) calc(var(--cs) * 0.5)); mask: linear-gradient(to bottom, transparent 40%, #000 46% 54%, transparent 60%); }
+.beam-ray.is-v i { background: repeating-linear-gradient(to bottom, rgba(255, 255, 255, 0) 0 calc(var(--cs) * 0.3), rgba(255, 255, 255, 0.9) calc(var(--cs) * 0.42), rgba(255, 255, 255, 0) calc(var(--cs) * 0.5)); mask: linear-gradient(to right, transparent 40%, #000 46% 54%, transparent 60%); }
+.beam-right .is-open { mask: linear-gradient(to left, transparent, #000 calc(var(--cs) * 0.5)); }
+.beam-left .is-open { mask: linear-gradient(to right, transparent, #000 calc(var(--cs) * 0.5)); }
+.beam-down .is-open { mask: linear-gradient(to top, transparent, #000 calc(var(--cs) * 0.5)); }
+.beam-up .is-open { mask: linear-gradient(to bottom, transparent, #000 calc(var(--cs) * 0.5)); }
+.beam-flare {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(closest-side, #ffffff 0 14%, rgba(255, 206, 120, 0.95) 30%, rgba(255, 96, 32, 0.6) 56%, rgba(255, 80, 20, 0));
+}
+
+/* ───────── small and still: hub thumbnails ───────── */
+
+.tiny .grid-cell { background-image: none; }
+.tiny .warm-patch { background-image: none; }
+.tiny .warm-patch::after, .tiny .contact-shadow, .tiny .obj-shadow, .tiny .wall-front svg, .tiny .wall-snow, .tiny .goal-glow, .tiny .soul-glow { display: none; }
+.tiny .wall-front { background: #46597a; }
+.tiny .flake-badge { width: 62%; height: 62%; }
+.tiny .plate-body { inset: 3%; }
+.tiny .plate-body::before { display: none; }
+
+/* ───────── the board in play: idle life ───────── */
+
+.lively .obj-seat { transition: translate 0.15s ease-out, scale 0.18s ease-out; }
+.lively .obj-player .obj-img { animation: breathe 2.8s ease-in-out infinite; }
+.lively .obj-ring { animation: ring-pulse 2.8s ease-in-out infinite; }
+.lively .is-active .goal-glow, .editable .is-active .goal-glow { animation: goal-pulse 2.4s ease-in-out infinite; }
+.lively .goal-on { animation: goal-sway 4.8s ease-in-out infinite; }
+.lively .art-soul img { animation: soul-turn 14s linear infinite; }
+.lively .art-soul.is-armed img { animation-duration: 2.4s; }
+.lively .soul-glow { animation: goal-pulse 2.4s ease-in-out infinite; }
+.lively .art-crack.is-armed { animation: crack-throb 0.8s ease-in-out infinite; }
+.lively .twinkle { animation: twinkle 2.6s ease-in-out infinite; }
+.lively .twinkle.b { animation-delay: 1.3s; }
+.lively .melting .obj-img, .lively .melting .ball { animation: melt-sag 1.1s ease-in-out infinite; }
+.lively .melt-puddle { animation: puddle-in 0.4s cubic-bezier(0.2, 0.8, 0.3, 1.3) backwards, puddle-lap 1.1s ease-in-out 0.4s infinite; }
+.lively .melt-drips img { animation: drip 1.2s ease-in infinite backwards; }
+.lively .melt-drips img.b { animation-delay: 0.6s; }
+.lively .melt-drips img.c { animation-delay: 0.3s; }
+.lively .melt-drips img.d { animation-delay: 0.9s; }
+.lively .melt-drips i { animation: steam-up 1.5s ease-out infinite backwards; }
+.lively .melt-drips i.b { animation-delay: 0.75s; }
+.lively .beam-ray.is-h i, .lively .beam-ray.is-v i, .editable .beam-ray i { animation: beam-run-h 0.5s linear infinite; }
+.lively .beam-ray.is-v i, .editable .beam-ray.is-v i { animation-name: beam-run-v; }
+.lively .beam-left i, .lively .beam-up i, .editable .beam-left i, .editable .beam-up i { animation-direction: reverse; }
+.lively .beam-flare, .editable .beam-flare { animation: flare 0.32s ease-in-out infinite alternate; }
+
+/* The editor drops a new piece into place. */
+.editable .object .obj-body, .editable .plate-body, .editable .art-goal, .editable .art-soul, .editable .art-flake { animation: place 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
+.hover-ghost .obj-body, .hover-ghost .plate-body, .hover-ghost .art-goal, .hover-ghost .art-soul, .hover-ghost .art-flake { animation: none !important; }
+.twinkle {
+  position: absolute;
+  width: 16%;
+  height: 16%;
+  opacity: 0;
+  background: #fff;
+  clip-path: polygon(50% 0, 60% 40%, 100% 50%, 60% 60%, 50% 100%, 40% 60%, 0 50%, 40% 40%);
+}
+.twinkle.a { left: 22%; top: 24%; }
+.twinkle.b { right: 16%; top: 38%; }
+
+@keyframes breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.016, 0.972); } }
+@keyframes ring-pulse { 0%, 100% { opacity: 0.75; } 50% { opacity: 1; } }
+@keyframes goal-pulse { 0%, 100% { opacity: 0.55; transform: scale(0.94); } 50% { opacity: 1; transform: scale(1.06); } }
+@keyframes goal-sway { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+@keyframes soul-turn { to { transform: rotate(-360deg); } }
+@keyframes crack-throb { 50% { filter: brightness(1.35); transform: scale(1.035); } }
+@keyframes twinkle { 0%, 60%, 100% { opacity: 0; transform: scale(0.3) rotate(0deg); } 80% { opacity: 1; transform: scale(1.1) rotate(40deg); } }
+@keyframes drip { 0% { transform: translateY(0) scale(0.3); opacity: 0; } 22% { transform: translateY(0) scale(1); opacity: 1; } 85% { opacity: 1; } 100% { transform: translateY(calc(var(--cs) * var(--fall))) scale(1); opacity: 0; } }
+@keyframes melt-sag { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.06, 0.93); } }
+@keyframes puddle-in { from { transform: scale(0.2); opacity: 0; } }
+@keyframes puddle-lap { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06, 1.1); } }
+@keyframes steam-up { 0% { transform: translateY(40%) scale(0.7); opacity: 0; } 35% { opacity: 1; } 100% { transform: translateY(-45%) scale(1.15); opacity: 0; } }
+@keyframes beam-run-h { to { background-position: calc(var(--cs) * 0.5) 0; } }
+@keyframes beam-run-v { to { background-position: 0 calc(var(--cs) * 0.5); } }
+@keyframes flare { from { transform: scale(0.86); opacity: 0.85; } to { transform: scale(1.1); opacity: 1; } }
+@keyframes place { 0% { transform: scale(0.5); opacity: 0; } 60% { transform: scale(1.1); opacity: 1; } 100% { transform: scale(1); } }
+
+/* ───────── editor marks ───────── */
+
+.cell-selection-overlay, .move-ghost, .hover-cell, .refused-cell { position: absolute; box-sizing: border-box; pointer-events: none; }
+.cell-selection-overlay {
+  z-index: 392;
+  background: rgba(60, 140, 255, 0.2);
+  border: 2px solid #2f7df0;
+}
+.move-ghost {
+  z-index: 394;
+  background: rgba(255, 206, 70, 0.2);
+  border: 2px dashed #e09a10;
 }
 .copy-move-badge {
   position: absolute;
-  z-index: 8;
+  z-index: 396;
   width: 18px;
   height: 18px;
   display: flex;
@@ -252,37 +583,32 @@
   pointer-events: none;
 }
 
-/* 버튼 요구 질량 — 물체가 올라가 있을 때 칸 오른쪽 아래 (2026-11-13). 눌렸으면 칠한다. */
-.button-mass-badge {
-  position: absolute;
-  bottom: 1px;
-  right: 1px;
-  z-index: 4;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  border: 1.5px solid;
-  font-weight: 800;
-  line-height: 1;
-  pointer-events: none;
-  box-sizing: border-box;
-  background: rgba(255, 255, 255, 0.92);
+/* The cell under the mouse, and what a click puts there. */
+.hover-cell {
+  z-index: 390;
+  border-radius: calc(var(--cs) * 0.12);
+  box-shadow: 0 0 0 2px #2f7df0, 0 0 0 4px rgba(255, 255, 255, 0.85);
 }
-.button-mass-badge.goal { border-color: #268a48; border-radius: 25%; color: #1d6b38; }
-.button-mass-badge.goal.pressed { background: #2f9e57; color: #fff; }
-/* OR: an SVG hexagon (shape, not only color), so no circle border/background here. AND and
-   OR badges take their group's color inline (groupPalette.ts). */
-.button-mass-badge.or { border: none; border-radius: 0; background: none; overflow: visible; }
-
-/* 물체 밑에 깔린 눈꽃 — 칸 왼쪽 아래 (질량 배지는 오른쪽 아래라 겹치지 않는다). */
-.flake-under-badge {
-  position: absolute;
-  left: 1px;
-  bottom: 1px;
-  z-index: 4;
-  pointer-events: none;
-  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.25));
+.hover-cell.is-erase { box-shadow: 0 0 0 2px #e0594f, 0 0 0 4px rgba(255, 255, 255, 0.85); background: rgba(224, 89, 79, 0.18); }
+.hover-cell.is-select { box-shadow: 0 0 0 2px rgba(47, 125, 240, 0.85); }
+.hover-cell.is-refused {
+  box-shadow: 0 0 0 2px #e0594f, 0 0 0 4px rgba(255, 255, 255, 0.85);
+  background: repeating-linear-gradient(-45deg, rgba(224, 89, 79, 0.34) 0 6px, rgba(224, 89, 79, 0.12) 6px 12px);
+}
+.hover-ghost { position: absolute; inset: 0; opacity: 0.72; isolation: isolate; }
+.refused-cell {
+  z-index: 397;
+  border: 3px solid #e0594f;
+  border-radius: calc(var(--cs) * 0.12);
+  background: rgba(224, 89, 79, 0.28);
+  animation: refuse 0.5s ease-out forwards;
+}
+@keyframes refuse {
+  0% { transform: translateX(0); opacity: 1; }
+  20% { transform: translateX(-4px); }
+  40% { transform: translateX(4px); }
+  60% { transform: translateX(-3px); opacity: 1; }
+  100% { transform: translateX(0); opacity: 0; }
 }
 
 /* Editor: a cell that breaks a same-cell rule (tileRules.ts). */
@@ -293,34 +619,74 @@
   border-radius: 3px;
   box-sizing: border-box;
   pointer-events: none;
-  z-index: 5;
+  z-index: 391;
 }
 
-/* 사건 연출 층(gridFx.ts) — 사라지는 물체의 잔상과 눈가루. 판 위, 클릭은 통과. */
-.grid-fx-layer {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: 30;
-  overflow: visible;
+/* Edge click strips: shown for all edges in edge-mode, or only for existing
+   arches while editing tiles. The container ignores pointer events so the
+   empty area never blocks the grid; each strip opts back in below. */
+.edge-hits { z-index: 395; }
+.edge-hit {
+  pointer-events: auto;
+  cursor: pointer;
+  border-radius: 6px;
+  transition: background 0.1s ease, box-shadow 0.1s ease;
 }
-.grid-fx-layer > .object { display: flex; align-items: center; justify-content: center; }
-.grid-fx-cooling {
+.edge-hit:hover { background: rgba(255, 190, 50, 0.6); box-shadow: 0 0 0 2px #fff; }
+
+/* ───────── effects (gridFx.ts, board/crash.ts) ───────── */
+
+.grid-fx-ground { position: absolute; inset: 0; overflow: clip; pointer-events: none; }
+.fx-ground { position: absolute; z-index: 0; width: var(--cs); height: var(--cs); }
+/* Meltwater on the ground, and the outer snow of a body running down as water. */
+.fx-pool { position: absolute; z-index: 3; }
+.is-meltwater .obj-num, .is-meltwater .melt-wet, .is-meltwater .melt-drips, .is-meltwater .melt-puddle, .is-meltwater .obj-shadow, .is-meltwater .obj-ring { display: none !important; }
+.is-meltwater .obj-img, .is-meltwater .ball { animation: none !important; filter: brightness(0.7) sepia(1) hue-rotate(169deg) saturate(2.5) !important; }
+/* A snowflake on its way into the body that eats it. */
+.fx-flake { position: absolute; left: 0; top: 0; z-index: 440; width: var(--cs); height: var(--cs); }
+/* Where two things meet: a flash, and the snow that stays on what was hit. */
+.fx-hit { position: absolute; z-index: 450; opacity: 0; }
+.fx-splat { position: absolute; z-index: 4; opacity: 0; }
+.fx-ring { position: absolute; z-index: 3; border: calc(var(--cs) * 0.07) solid; border-radius: 50%; box-sizing: border-box; pointer-events: none; }
+.fx-rays {
   position: absolute;
-  pointer-events: none;
-  overflow: hidden;
-}
-/* 가운데서 퍼지는 찬 칸 원 — 지름은 칸 대각선(√2 ≈ 142%). */
-.grid-fx-cooling-ring {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 142%;
-  height: 142%;
+  z-index: 0;
+  width: calc(var(--cs) * 3.8);
+  height: calc(var(--cs) * 3.8);
   border-radius: 50%;
+  background: repeating-conic-gradient(rgba(255, 243, 178, 0.95) 0 11deg, rgba(255, 243, 178, 0) 14deg 27deg, rgba(255, 243, 178, 0.95) 30deg);
+  mask: radial-gradient(closest-side, #000 20%, rgba(0, 0, 0, 0.5) 55%, transparent 96%);
 }
-.grid-fx-flake {
+.grid-fx-layer { position: absolute; inset: 0; pointer-events: none; z-index: 500; }
+.grid-fx-canvas { position: absolute; pointer-events: none; z-index: 501; }
+.fx-fairy { position: absolute; left: 0; top: 0; z-index: 400; filter: drop-shadow(0 0 calc(var(--cs) * 0.1) rgba(160, 230, 255, 0.95)); }
+.is-ghost .obj-ring { display: none; }
+/* 잔상으로 옮겨 붙을 때 물웅덩이가 처음부터 다시 퍼지지 않게. */
+.is-ghost .melt-puddle { animation: none !important; }
+
+/* A cell drawn on its own: palette icons. */
+.mini-cell { --ink: #22385c; position: relative; display: block; flex: none; isolation: isolate; width: var(--cs); height: var(--cs); }
+.mini-cell .grid-cell { display: block; width: 100%; height: 100%; border-radius: calc(var(--cs) * 0.18); }
+.mini-cell .grid-cell:has(.art-tunnel-floor) { overflow: hidden; }
+.mini-cell .grid-cell::after { background: none; }
+/* 색 벽은 칸 위로 솟는다 — 버튼 그림에서는 칸 안에 다 들어오게 줄인다. */
+.mini-cell .art-frame { scale: 0.84; transform-origin: 50% 98%; }
+.mini-cell .warm-patch, .mini-cell .art-hole, .mini-cell .art-wall { border-radius: calc(var(--cs) * 0.18) !important; }
+/* The next click turns or changes the piece already here. */
+.hover-cell.is-cycle::after {
+  content: '↻';
   position: absolute;
-  pointer-events: none;
-  overflow: visible;
+  right: -7px;
+  top: -7px;
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  background: #2f7df0;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
 }

@@ -1,5 +1,5 @@
 import type { Level, GameStatus, Direction } from '../types';
-import { cloneLevel } from './level';
+import { cloneLevel, nameSwappedBodies } from './level';
 import { applyTurnZero, executeTurn, executeSkipTurn, cycleSoul, isLevelCleared, type TurnFrame } from '../engine/turn';
 
 // A 풀이(solution) is a recorded sequence of the player's actions while clearing a
@@ -59,7 +59,7 @@ export function advanceSolutionState(state: StepState, move: SolutionMove, captu
     const next = cycleSoul(state.level);
     if (!next) return state;
     return {
-      level: next,
+      level: nameSwappedBodies(state.level, next),
       status: isLevelCleared(next) ? 'cleared' : state.status,
       turnCount: state.turnCount,
       ...(captureFrames ? { frames: [] } : {}),

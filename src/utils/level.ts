@@ -122,6 +122,30 @@ export function soulChangedBody(before: Level, after: Level): boolean {
   return from !== null && to !== null && from !== to;
 }
 
+/**
+ * Names the two bodies of a soul cycle (M). The engine names new bodies on the next turn, by where they stand; until then
+ * the body the soul left could pass for one that stood there a moment ago and was pushed away. Same rule as in turn.ts
+ * (ensureMotionIds): a name that is taken gets a tail. Mutates and returns `after`.
+ */
+export function nameSwappedBodies(before: Level, after: Level): Level {
+  const taken = new Set<string>();
+  for (const level of [before, after]) {
+    level.objects.forEach((line, row) => line.forEach((object, col) => {
+      if (object?.motionId || (object && level === before)) taken.add(object.motionId ?? `${object.type}:${row}:${col}`);
+    }));
+  }
+  after.objects.forEach((line, row) => line.forEach((object, col) => {
+    // 아무도 움직이지 않는다: 종류가 바뀐 칸이 영혼이 드나든 두 몸이다.
+    if (!object || object.type === before.objects[row][col]?.type) return;
+    const base = `${object.type}:${row}:${col}`;
+    let id = base;
+    for (let n = 2; taken.has(id); n++) id = `${base}~${n}`;
+    object.motionId = id;
+    taken.add(id);
+  }));
+  return after;
+}
+
 export function serializeLevel(level: Level): string {
   return JSON.stringify(level, null, 2);
 }

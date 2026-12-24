@@ -33,7 +33,7 @@ import './MapStudio.css';
 
 // 'opening' = 주소의 맵을 아직 열지 못함(불러오는 중·불러오기 실패)
 type View = 'list' | 'folder' | 'editor' | 'play' | 'opening';
-type ToolbarIconName = 'play' | 'undo' | 'redo' | 'reset' | 'export' | 'import' | 'save';
+type ToolbarIconName = 'play' | 'undo' | 'redo' | 'reset' | 'export' | 'import' | 'game' | 'save';
 const PAGE_SIZE = 8; // 4 columns × 2 rows
 const STUDIO_BASE = '/editor';
 // 저장 안 한 새 맵의 주소 키: '/editor/new' (플레이는 '/editor/new/play')
@@ -66,6 +66,7 @@ function ToolbarIcon({ name }: { name: ToolbarIconName }) {
     case 'reset': return <svg {...svgProps}><path d="M5 7h14M10 11v6m4-6v6M9 7l1-3h4l1 3M7 7l1 14h8l1-14" /></svg>;
     case 'export': return <svg {...svgProps}><path d="M12 15V3m0 0L8 7m4-4 4 4M5 13v7h14v-7" /></svg>;
     case 'import': return <svg {...svgProps}><path d="M12 3v12m0 0-4-4m4 4 4-4M5 13v7h14v-7" /></svg>;
+    case 'game': return <svg {...svgProps}><path d="M8 7h8a5 5 0 0 1 5 5l.5 4a2.6 2.6 0 0 1-4.7 1.8L15 16H9l-1.8 1.8A2.6 2.6 0 0 1 2.5 16L3 12a5 5 0 0 1 5-5ZM8.5 10v3.5M6.75 11.75h3.5M15.5 11h.01M17.5 13h.01" /></svg>;
     case 'save': return <svg {...svgProps}><path d="M5 3h11l3 3v15H5V3Zm3 0v6h8V3m-7 12h6" /></svg>;
   }
 }
@@ -858,19 +859,21 @@ export default function MapStudio({
           {isDirty && <span className="studio-dirty">● 저장 안 됨 · 임시 저장됨</span>}
           <div className="studio-toolbar-spacer" />
           {flash && <span className="studio-flash">{flash}</span>}
-          <button className="btn" onClick={() => setShowExport(true)}
-            title="snowmen-adventure 의 levels/L<번호>.json 에 그대로 붙여넣을 JSON 을 보여줍니다">
-            📋 게임에 넣기
-          </button>
-          <button className="btn studio-toolbar-icon-btn" onClick={testPlay} title="플레이" aria-label="플레이"><ToolbarIcon name="play" /></button>
           <div className="studio-toolbar-editor-actions" aria-label="에디터 동작">
-            <button className="btn btn-sm studio-toolbar-icon-btn" onClick={() => editorRef.current?.undo()} disabled={!editorHistory.canUndo} title="실행취소" aria-label="실행취소"><ToolbarIcon name="undo" /></button>
-            <button className="btn btn-sm studio-toolbar-icon-btn" onClick={() => editorRef.current?.redo()} disabled={!editorHistory.canRedo} title="다시 실행" aria-label="다시 실행"><ToolbarIcon name="redo" /></button>
-            <button className="btn btn-sm studio-toolbar-icon-btn" onClick={() => editorRef.current?.reset()} title="초기화" aria-label="초기화"><ToolbarIcon name="reset" /></button>
-            <button className="btn btn-sm studio-toolbar-icon-btn studio-toolbar-divider-before" onClick={() => editorRef.current?.exportCode()} title="레벨 코드 내보내기" aria-label="레벨 코드 내보내기"><ToolbarIcon name="export" /></button>
-            <button className="btn btn-sm studio-toolbar-icon-btn" onClick={() => editorRef.current?.openImport()} title="레벨 코드 불러오기" aria-label="레벨 코드 불러오기"><ToolbarIcon name="import" /></button>
+            <button className="btn studio-toolbar-icon-btn" onClick={() => editorRef.current?.undo()} disabled={!editorHistory.canUndo} title="실행취소 (Ctrl+Z)" aria-label="실행취소"><ToolbarIcon name="undo" /></button>
+            <button className="btn studio-toolbar-icon-btn" onClick={() => editorRef.current?.redo()} disabled={!editorHistory.canRedo} title="다시 실행 (Ctrl+Y)" aria-label="다시 실행"><ToolbarIcon name="redo" /></button>
+            <button className="btn studio-toolbar-icon-btn" onClick={() => editorRef.current?.reset()} title="맵 비우기 (실행취소로 되돌릴 수 있습니다)" aria-label="초기화"><ToolbarIcon name="reset" /></button>
           </div>
-          <button className="btn btn-primary studio-toolbar-icon-btn studio-toolbar-divider-before" onClick={save} title="저장" aria-label="저장"><ToolbarIcon name="save" /></button>
+          <div className="studio-toolbar-editor-actions" aria-label="맵 코드">
+            <button className="btn studio-toolbar-text-btn" onClick={() => editorRef.current?.exportCode()} title="레벨 코드 내보내기 — 클립보드에 복사합니다" aria-label="레벨 코드 내보내기"><ToolbarIcon name="export" /><span>코드 복사</span></button>
+            <button className="btn studio-toolbar-text-btn" onClick={() => editorRef.current?.openImport()} title="레벨 코드 불러오기" aria-label="레벨 코드 불러오기"><ToolbarIcon name="import" /><span>코드 열기</span></button>
+            <button className="btn studio-toolbar-text-btn" onClick={() => setShowExport(true)}
+              title="snowmen-adventure 의 levels/L<번호>.json 에 그대로 붙여넣을 JSON 을 보여줍니다">
+              <ToolbarIcon name="game" /><span>게임에 넣기</span>
+            </button>
+          </div>
+          <button className="btn studio-play-btn" onClick={testPlay} title="지금 판 그대로 플레이해 봅니다" aria-label="플레이"><ToolbarIcon name="play" /><span>테스트 플레이</span></button>
+          <button className="btn btn-primary studio-toolbar-text-btn" onClick={save} title="저장 (내 맵에 보관)" aria-label="저장"><ToolbarIcon name="save" /><span>저장</span></button>
           {/* Folder maps are published together with their folder, not individually. */}
           {!editFolderId && (
             <button className="btn btn-primary" onClick={() => setShowPublish(true)}>🚀 허브에 올리기</button>
