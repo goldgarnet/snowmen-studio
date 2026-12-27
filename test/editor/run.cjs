@@ -20,11 +20,12 @@ require.extensions['.ts'] = (module, filename) => {
 const { createLevel } = require('../../src/utils/level.ts');
 const { encodeLevelCode } = require('../../src/utils/levelCode.ts');
 const { executeTurn } = require('../../src/engine/turn.ts');
-const { paintCell, pickTool, describeCell, missingEssentials, VOID_CELL_MSG } = require('../../src/utils/editorPaint.ts');
+const { paintCell } = require('../../src/utils/editorPaint.ts');
 
 // 그림 파일을 부르는 모듈(board/assets.ts)도 불러올 수 있게 — 그림은 빈 이름이면 된다.
 for (const kind of ['.webp', '.svg']) require.extensions[kind] = (module) => { module.exports = ''; };
 const { halfWidth, meetings, pushRolls } = require('../../src/components/editor/board/collisions.ts');
+const { edgeNear, edgesAlong } = require('../../src/components/editor/board/edges.ts');
 const { corners } = require('../../src/components/editor/board/keyframes.ts');
 const { perform } = require('../../src/components/editor/board/perform.ts');
 const { planTurn } = require('../../src/components/editor/board/score.ts');
@@ -81,14 +82,14 @@ test('물체를 놓으면 구멍이 메워지고, 구멍을 놓으면 물체와 
   assert.equal(level.tiles[1][2].isHole, true);
 });
 
-test('땅이 없는 칸과 함께 둘 수 없는 짝은 거부하고 이유를 말한다. 판은 그대로다', () => {
+test('땅이 없는 칸은 건드리지 않고, 함께 둘 수 없는 짝은 이유를 말하며 거부한다. 판은 그대로다', () => {
   const level = board();
   paint(level, 0, 1, 'removeGround');
   paint(level, 2, 2, 'crackCool');
   const before = encodeLevelCode(level);
-  assert.deepEqual(paint(level, 0, 1, 'wall'), { changed: false, refused: VOID_CELL_MSG });
-  // 지우개는 조용히 아무 일도 하지 않는다.
-  assert.deepEqual(paint(level, 0, 1, 'eraser'), { changed: false, refused: null });
+  for (const tool of ['wall', 'warm', 'eraser']) {
+    assert.deepEqual(paint(level, 0, 1, tool), { changed: false, refused: null }, tool);
+  }
   const button = paint(level, 2, 2, 'keyTile');
   assert.equal(button.changed, false);
   assert.ok(button.refused, '균열 위 버튼은 이유와 함께 거부');
@@ -116,12 +117,18 @@ test('지우개는 위에 보이는 것부터 한 겹씩 지우고, 마지막에
   paint(level, 1, 1, 'soulSwap');
   paint(level, 1, 1, 'keyTile', { mass: 3 });
   paint(level, 1, 1, 'snowman2');
-  const seen = [];
-  for (let step = 0; step < 6; step++) {
-    seen.push(describeCell(level.tiles[1][1], level.objects[1][1])[0]);
-    paint(level, 1, 1, 'eraser', { baseGround: 'cool' });
+  const left = () => {
+    const tile = level.tiles[1][1];
+    return [
+      level.objects[1][1] && 'snowman', tile.isKeyTile && `button ${tile.buttonMass}`, tile.isSoulSwap && 'soul', tile.isGoal && 'goal',
+      tile.isWarm && 'warm',
+    ].filter(Boolean);
+  };
+  const all = ['snowman', 'button 3', 'soul', 'goal', 'warm'];
+  for (let gone = 0; gone <= all.length; gone++) {
+    assert.deepEqual(left(), all.slice(gone));
+    assert.equal(paint(level, 1, 1, 'eraser', { baseGround: 'cool' }).changed, gone < all.length);
   }
-  assert.deepEqual(seen, ['눈사람(크기 2)', '목적지 버튼(질량 3)', '영혼 발판', '목적지', '따뜻한 땅', '눈 바닥']);
 });
 
 test('같은 칸의 버튼이 모두 사라질 때 질량도 사라진다', () => {
@@ -140,36 +147,66 @@ test('놓은 버튼을 다른 색으로 바꿔도 질량은 그대로다', () =>
   paint(level, 1, 1, 'yellowButton', { mass: 3 });
   paint(level, 1, 1, 'yellowButton', { mass: 1, color: { and: 4, or: 1 } });
   assert.equal(level.tiles[1][1].buttonMass, 3);
-  assert.equal(pickTool(level.tiles[1][1], null).options.color, 4);
+  assert.equal(level.tiles[1][1].buttonColor, 4);
 });
 
-test('스포이트로 집은 도구는 같은 것을 다시 그린다', () => {
-  const CASES = [
-    ['warm'], ['flake'], ['goal'], ['rowTunnel'], ['columnTunnel'], ['soulSwap'], ['hole'], ['crackWarm'], ['crackCool'],
-    ['player'], ['snowballLarge'], ['snowballSmall'], ['snowman1'], ['snowman2'], ['snowman3'], ['wall'], ['block'],
-    ['tree', { treeHeight: 2.5 }], ['laser', { laserDirection: 'up' }], ['triangle', { corner: 'br' }],
-    ['keyTile', { mass: 4 }], ['yellowButton', { mass: 2, color: { and: 4, or: 1 } }], ['yellowWall', { color: { and: 6, or: 1 } }],
-    ['redButton', { mass: 3, color: { and: 0, or: 5 } }], ['redWall', { color: { and: 0, or: 3 } }], ['removeGround'],
-  ];
-  for (const [tool, options] of CASES) {
-    const level = board();
-    paint(level, 1, 1, tool, options);
-    const picked = pickTool(level.tiles[1][1], level.objects[1][1]);
-    assert.equal(picked.tool, tool);
-    const { color, ...settings } = picked.options;
-    const copy = board();
-    paint(copy, 1, 1, picked.tool, { ...settings, ...(color === undefined ? {} : { color: { and: color, or: color } }) });
-    assert.equal(encodeLevelCode(copy), encodeLevelCode(level), tool);
+// ── 아치 도구가 가리키는 선(board/edges.ts). 자리는 칸 단위라 칸이 화면에서 얼마나 작든 같다 ──
+const named = (edge) => edge && `${edge.row},${edge.col}:${edge.side}`;
+const near = (level, x, y) => named(edgeNear(level, { x, y })?.edge ?? null);
+
+test('아치 도구: 선 한가운데에서 앞뒤 양옆으로 칸의 1/4 안을 누르면 늘 그 선이 잡힌다(세로 30칸 맵)', () => {
+  const level = createLevel(9, 30);
+  const SLIPS = [-0.24, -0.1, 0, 0.1, 0.24];
+  for (let row = 0; row < level.height; row++) {
+    for (let col = 0; col < level.width; col++) {
+      for (const dx of SLIPS) {
+        for (const dy of SLIPS) {
+          if (row > 0) assert.equal(near(level, col + 0.5 + dx, row + dy), `${row},${col}:top`);
+          if (col > 0) assert.equal(near(level, col + dx, row + 0.5 + dy), `${row},${col}:left`);
+        }
+      }
+    }
   }
 });
 
-test('맵에 꼭 필요한 것(플레이어·목적지)이 빠졌는지 안다', () => {
+test('아치 도구: 칸 한가운데, 네 칸이 만나는 모서리, 맵 바깥 선, 땅 없는 칸의 선은 잡히지 않는다', () => {
   const level = board();
-  assert.deepEqual(missingEssentials(level), { player: true, goal: true });
-  paint(level, 0, 0, 'player');
-  assert.deepEqual(missingEssentials(level), { player: false, goal: true });
-  paint(level, 2, 3, 'goal');
-  assert.deepEqual(missingEssentials(level), { player: false, goal: false });
+  assert.equal(near(level, 1.5, 1.5), null, '칸 한가운데');
+  assert.equal(near(level, 2.05, 1.04), null, '모서리');
+  assert.equal(near(level, 1.5, 0.1), null, '맨 윗변');
+  assert.equal(near(level, 3.95, 1.5), null, '맨 오른변');
+  assert.equal(near(level, 2.1, 0.03), '0,2:left', '바깥 선 가까이에서도 안쪽 선은 잡힌다');
+  paint(level, 1, 1, 'removeGround');
+  assert.equal(near(level, 1.5, 1), null, '땅 없는 칸의 윗변');
+  assert.equal(near(level, 2, 1.5), null, '땅 없는 칸의 오른변');
+  assert.equal(near(level, 2.5, 1), '1,2:top');
+});
+
+test('아치 도구로 끌기: 손이 반 칸 안에서 흔들려도 그 줄에만 놓고, 빨라도 건너뛰지 않는다', () => {
+  const level = createLevel(12, 4);
+  const start = { row: 2, col: 0, side: 'top' };
+  const whole = Array.from({ length: 11 }, (_, index) => `2,${index + 1}:top`);
+  assert.deepEqual(edgesAlong(level, { x: 0.5, y: 2 }, { x: 11.5, y: 2 }, start).map(named), whole, '한 번에 11칸');
+  const path = Array.from({ length: 56 }, (_, step) => ({ x: 0.5 + step * 0.2, y: 2 + 0.45 * Math.sin(step) }));
+  const passed = [];
+  let last = start;
+  for (let step = 1; step < path.length; step++) {
+    for (const edge of edgesAlong(level, path[step - 1], path[step], last)) { passed.push(named(edge)); last = edge; }
+  }
+  assert.deepEqual([...new Set(passed)], whole, '흔들리는 손');
+  // 모서리를 조금 넘은 것만으로는 옆 칸에 놓지 않는다.
+  assert.deepEqual(edgesAlong(level, { x: 0.5, y: 2 }, { x: 1.1, y: 2 }, start), []);
+});
+
+test('아치 도구로 끌기: 모서리를 돌면 이어진 선으로 옮겨 가고, 땅 없는 칸은 건너뛴다', () => {
+  const level = createLevel(5, 5);
+  const start = { row: 1, col: 1, side: 'top' };
+  const across = edgesAlong(level, { x: 1.5, y: 1 }, { x: 3, y: 1 }, start);
+  assert.deepEqual(across.map(named), ['1,2:top']);
+  assert.deepEqual(edgesAlong(level, { x: 3, y: 1 }, { x: 3, y: 3.5 }, across[0]).map(named), ['1,3:left', '2,3:left', '3,3:left']);
+  paint(level, 1, 2, 'removeGround');
+  assert.deepEqual(edgesAlong(level, { x: 0.5, y: 1 }, { x: 4.5, y: 1 }, { row: 1, col: 0, side: 'top' }).map(named),
+    ['1,1:top', '1,3:top', '1,4:top']);
 });
 
 // ── 아무 판이나 만들어 밀어 본다 ──

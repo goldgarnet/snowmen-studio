@@ -1,35 +1,15 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
-import type { GameObject, Tile } from '../../../types';
-import { CellContents } from './CellContents';
-import { ObjectArt } from './ObjectArt';
-
-export interface PlacementPreview {
-  /** What the tool would put in this cell, drawn as a ghost. */
-  tile?: Tile;
-  obj?: GameObject | null;
-  /** Why it may not go here. */
-  refused?: string | null;
-  tone?: 'place' | 'cycle' | 'erase' | 'select';
-}
+import { useEffect, useState, type RefObject } from 'react';
 
 interface HoverLayerProps {
   stackRef: RefObject<HTMLDivElement | null>;
   rows: number;
   cols: number;
   size: number;
-  /** Null hides the cursor (edge tools have their own highlight). */
-  preview?: (row: number, col: number) => PlacementPreview | null;
-  onHover?: (cell: { row: number; col: number } | null) => void;
 }
 
-/**
- * The editor's cursor: outlines the cell under the mouse and shows what a click would put
- * there. It keeps the hovered cell to itself, so moving the mouse never redraws the board.
- */
-export function HoverLayer({ stackRef, rows, cols, size, preview, onHover }: HoverLayerProps) {
+/** Outlines the cell under the mouse. It keeps that cell to itself, so moving the mouse never redraws the board. */
+export function HoverLayer({ stackRef, rows, cols, size }: HoverLayerProps) {
   const [cell, setCell] = useState<{ row: number; col: number } | null>(null);
-  const onHoverRef = useRef(onHover);
-  useEffect(() => { onHoverRef.current = onHover; }, [onHover]);
 
   useEffect(() => {
     const stack = stackRef.current;
@@ -52,25 +32,6 @@ export function HoverLayer({ stackRef, rows, cols, size, preview, onHover }: Hov
     };
   }, [cols, rows, stackRef]);
 
-  useEffect(() => { onHoverRef.current?.(cell); }, [cell]);
-
-  if (!cell || !preview) return null;
-  const shown = preview(cell.row, cell.col);
-  if (!shown) return null;
-  return (
-    <div className={`hover-cell is-${shown.refused ? 'refused' : shown.tone ?? 'place'}`}
-      style={{ left: cell.col * size, top: cell.row * size, width: size, height: size }}>
-      {!shown.refused && (shown.tile || shown.obj) && (
-        <div className="hover-ghost">
-          {shown.tile && (
-            <CellContents tile={shown.tile} obj={shown.obj?.type === 'wall' ? shown.obj : null} size={size} row={0} col={0}
-              around={0} goalActive wallClosed />
-          )}
-          {shown.obj && shown.obj.type !== 'wall' && (
-            <div className={`object obj-${shown.obj.type} size-${shown.obj.size}`}><ObjectArt obj={shown.obj} size={size} /></div>
-          )}
-        </div>
-      )}
-    </div>
-  );
+  if (!cell) return null;
+  return <div className="hover-cell" style={{ left: cell.col * size, top: cell.row * size, width: size, height: size }} />;
 }

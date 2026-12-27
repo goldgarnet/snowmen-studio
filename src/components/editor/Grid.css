@@ -522,7 +522,6 @@
 
 /* The editor drops a new piece into place. */
 .editable .object .obj-body, .editable .plate-body, .editable .art-goal, .editable .art-soul, .editable .art-flake { animation: place 0.22s cubic-bezier(0.2, 0.9, 0.3, 1.2); }
-.hover-ghost .obj-body, .hover-ghost .plate-body, .hover-ghost .art-goal, .hover-ghost .art-soul, .hover-ghost .art-flake { animation: none !important; }
 .twinkle {
   position: absolute;
   width: 16%;
@@ -553,7 +552,7 @@
 
 /* ───────── editor marks ───────── */
 
-.cell-selection-overlay, .move-ghost, .hover-cell, .refused-cell { position: absolute; box-sizing: border-box; pointer-events: none; }
+.cell-selection-overlay, .move-ghost, .hover-cell { position: absolute; box-sizing: border-box; pointer-events: none; }
 .cell-selection-overlay {
   z-index: 392;
   background: rgba(60, 140, 255, 0.2);
@@ -583,33 +582,8 @@
   pointer-events: none;
 }
 
-/* The cell under the mouse, and what a click puts there. */
-.hover-cell {
-  z-index: 390;
-  border-radius: calc(var(--cs) * 0.12);
-  box-shadow: 0 0 0 2px #2f7df0, 0 0 0 4px rgba(255, 255, 255, 0.85);
-}
-.hover-cell.is-erase { box-shadow: 0 0 0 2px #e0594f, 0 0 0 4px rgba(255, 255, 255, 0.85); background: rgba(224, 89, 79, 0.18); }
-.hover-cell.is-select { box-shadow: 0 0 0 2px rgba(47, 125, 240, 0.85); }
-.hover-cell.is-refused {
-  box-shadow: 0 0 0 2px #e0594f, 0 0 0 4px rgba(255, 255, 255, 0.85);
-  background: repeating-linear-gradient(-45deg, rgba(224, 89, 79, 0.34) 0 6px, rgba(224, 89, 79, 0.12) 6px 12px);
-}
-.hover-ghost { position: absolute; inset: 0; opacity: 0.72; isolation: isolate; }
-.refused-cell {
-  z-index: 397;
-  border: 3px solid #e0594f;
-  border-radius: calc(var(--cs) * 0.12);
-  background: rgba(224, 89, 79, 0.28);
-  animation: refuse 0.5s ease-out forwards;
-}
-@keyframes refuse {
-  0% { transform: translateX(0); opacity: 1; }
-  20% { transform: translateX(-4px); }
-  40% { transform: translateX(4px); }
-  60% { transform: translateX(-3px); opacity: 1; }
-  100% { transform: translateX(0); opacity: 0; }
-}
+/* The cell under the mouse. */
+.hover-cell { z-index: 390; outline: 2px solid #5a9fd4; outline-offset: -2px; }
 
 /* Editor: a cell that breaks a same-cell rule (tileRules.ts). */
 .cell-warning-overlay {
@@ -622,17 +596,20 @@
   z-index: 391;
 }
 
-/* Edge click strips: shown for all edges in edge-mode, or only for existing
-   arches while editing tiles. The container ignores pointer events so the
-   empty area never blocks the grid; each strip opts back in below. */
-.edge-hits { z-index: 395; }
+/* The arches while another tool is selected: a strip on each one takes the right click that erases it.
+   The container ignores pointer events so the empty area never blocks the grid. */
+.edge-hits { position: absolute; inset: 0; z-index: 395; pointer-events: none; }
 .edge-hit {
+  position: absolute;
   pointer-events: auto;
   cursor: pointer;
   border-radius: 6px;
   transition: background 0.1s ease, box-shadow 0.1s ease;
 }
-.edge-hit:hover { background: rgba(255, 190, 50, 0.6); box-shadow: 0 0 0 2px #fff; }
+/* An arch tool: the whole board takes the mouse, and the line it means is marked (board/EdgeLayer.tsx). */
+.edge-layer { position: absolute; inset: 0; z-index: 395; }
+.edge-mark { position: absolute; border-radius: 6px; pointer-events: none; }
+.edge-hit:hover, .edge-mark { background: rgba(255, 190, 50, 0.6); box-shadow: 0 0 0 2px #fff; }
 
 /* ───────── effects (gridFx.ts, board/crash.ts) ───────── */
 
@@ -663,30 +640,3 @@
 .is-ghost .obj-ring { display: none; }
 /* 잔상으로 옮겨 붙을 때 물웅덩이가 처음부터 다시 퍼지지 않게. */
 .is-ghost .melt-puddle { animation: none !important; }
-
-/* A cell drawn on its own: palette icons. */
-.mini-cell { --ink: #22385c; position: relative; display: block; flex: none; isolation: isolate; width: var(--cs); height: var(--cs); }
-.mini-cell .grid-cell { display: block; width: 100%; height: 100%; border-radius: calc(var(--cs) * 0.18); }
-.mini-cell .grid-cell:has(.art-tunnel-floor) { overflow: hidden; }
-.mini-cell .grid-cell::after { background: none; }
-/* 색 벽은 칸 위로 솟는다 — 버튼 그림에서는 칸 안에 다 들어오게 줄인다. */
-.mini-cell .art-frame { scale: 0.84; transform-origin: 50% 98%; }
-.mini-cell .warm-patch, .mini-cell .art-hole, .mini-cell .art-wall { border-radius: calc(var(--cs) * 0.18) !important; }
-/* The next click turns or changes the piece already here. */
-.hover-cell.is-cycle::after {
-  content: '↻';
-  position: absolute;
-  right: -7px;
-  top: -7px;
-  width: 18px;
-  height: 18px;
-  display: grid;
-  place-items: center;
-  border: 1.5px solid #fff;
-  border-radius: 50%;
-  background: #2f7df0;
-  color: #fff;
-  font-size: 12px;
-  font-weight: 800;
-  line-height: 1;
-}

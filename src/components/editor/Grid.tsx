@@ -6,7 +6,8 @@ import { footLine } from './board/assets';
 import { BeamLayer } from './board/BeamLayer';
 import { ArchArt } from './board/CellArt';
 import { CellContents } from './board/CellContents';
-import { HoverLayer, type PlacementPreview } from './board/HoverLayer';
+import { EdgeLayer } from './board/EdgeLayer';
+import { HoverLayer } from './board/HoverLayer';
 import { ObjectArt } from './board/ObjectArt';
 import { ParticleField } from './board/particles';
 import { halfWidth } from './board/collisions';
@@ -22,8 +23,6 @@ interface GridProps {
   onCellDrag?: (row: number, col: number) => void;
   onBackgroundClick?: () => void;
   onCellErase?: (row: number, col: number) => void;
-  // Editor: middle click or Alt+click — take the tool that would paint this cell.
-  onCellPick?: (row: number, col: number) => void;
   onEdgeClick?: (row: number, col: number, side: 'top' | 'left') => void;
   onEdgePaint?: (row: number, col: number, side: 'top' | 'left') => void;
   onEdgeErase?: (row: number, col: number, side: 'top' | 'left') => void;
@@ -37,11 +36,6 @@ interface GridProps {
   previewSelectionCells?: Set<string> | null;
   // Editor: cells that break a same-cell rule (tileRules.ts), outlined as a warning.
   warningCells?: Set<string>;
-  // Editor: what a click on this cell would do — drawn under the mouse as a ghost.
-  placementPreview?: (row: number, col: number) => PlacementPreview | null;
-  onHoverCell?: (cell: { row: number; col: number } | null) => void;
-  // Editor: the cell that just refused a placement; a new `at` shakes it again.
-  refusedCell?: { row: number; col: number; at: number } | null;
   moveGhost?: {
     sourceCells: { row: number; col: number }[];
     delta: { dr: number; dc: number };
@@ -70,7 +64,7 @@ interface GridCellProps {
   thumbnail?: boolean;
   editorInteractive: boolean;
   isWarned: boolean;
-  onMouseDown: (row: number, col: number, button: number, toggleSelection: boolean, pick: boolean) => void;
+  onMouseDown: (row: number, col: number, button: number, toggleSelection: boolean) => void;
   onMouseEnter: (row: number, col: number) => void;
   onTouchStart: (row: number, col: number, event: ReactTouchEvent<HTMLDivElement>) => void;
 }
@@ -133,7 +127,7 @@ const GridCell = memo(function GridCell({
       className={classes.join(' ')}
       onMouseDown={!interactive ? undefined : (event) => {
         if (event.button !== 0) event.preventDefault();
-        onMouseDown(row, col, event.button, event.ctrlKey || event.metaKey, event.altKey);
+        onMouseDown(row, col, event.button, event.ctrlKey || event.metaKey);
       }}
       onMouseEnter={!interactive ? undefined : () => onMouseEnter(row, col)}
       onTouchStart={!interactive ? undefined : (event) => onTouchStart(row, col, event)}
@@ -215,15 +209,15 @@ function Region({ keys, size, className }: { keys: Set<string>; size: number; cl
 }
 
 export default function Grid({
-  level, onCellClick, onCellDrag, onCellErase, onCellPick, onEdgeClick, onEdgePaint, onEdgeErase, onBackgroundClick, edgeMode, highlightPlayer,
-  thumbnail, selectedCells, previewSelectionCells, warningCells, placementPreview, onHoverCell, refusedCell, moveGhost, onGridMouseLeave,
+  level, onCellClick, onCellDrag, onCellErase, onEdgeClick, onEdgePaint, onEdgeErase, onBackgroundClick, edgeMode, highlightPlayer,
+  thumbnail, selectedCells, previewSelectionCells, warningCells, moveGhost, onGridMouseLeave,
   fxCue = null, fxEnabled = false, tickMs = TICK_MS,
 }: GridProps) {
-  const interactionRef = useRef({ onCellClick, onCellDrag, onCellErase, onCellPick, onEdgePaint, onEdgeErase });
+  const interactionRef = useRef({ onCellClick, onCellDrag, onCellErase, onEdgeErase });
   useEffect(() => {
-    interactionRef.current = { onCellClick, onCellDrag, onCellErase, onCellPick, onEdgePaint, onEdgeErase };
-  }, [onCellClick, onCellDrag, onCellErase, onCellPick, onEdgePaint, onEdgeErase]);
-  const dragButtonRef = useRef<'left-cell' | 'left-edge' | 'right-cell' | 'right-edge' | null>(null);
+    interactionRef.current = { onCellClick, onCellDrag, onCellErase, onEdgeErase };
+  }, [onCellClick, onCellDrag, onCellErase, onEdgeErase]);
+  const dragButtonRef = useRef<'left-cell' | 'right-cell' | 'right-edge' | null>(null);
   const touchDragRef = useRef(false);
   const lastTouchCellRef = useRef<{ row: number; col: number } | null>(null);
   const lastTouchEndRef = useRef(-Infinity);
@@ -285,10 +279,8 @@ export default function Grid({
       ))))
     : (thumbnail ? 10 : 40);
 
-  const handleMouseDown = useCallback((row: number, col: number, button: number, toggleSelection: boolean, pick: boolean) => {
-    if (button === 1 || (button === 0 && pick)) {
-      interactionRef.current.onCellPick?.(row, col);
-    } else if (button === 2) {
+  const handleMouseDown = useCallback((row: number, col: number, button: number, toggleSelection: boolean) => {
+    if (button === 2) {
       dragButtonRef.current = 'right-cell';
       interactionRef.current.onCellErase?.(row, col);
     } else if (button === 0) {
@@ -414,27 +406,18 @@ export default function Grid({
   const gridW = cellSize * level.width;
   const gridH = cellSize * level.height;
 
-  // Edge hit dimensions. Strip is thick perpendicular to the edge for easy
-  // clicking, but trimmed at both ends so it never enters the corner squares
-  // shared with perpendicular edges — preventing the "selecting corners" feel.
-  const hitThick = Math.max(14, Math.min(22, Math.round(cellSize * 0.3)));
-  const cornerTrim = hitThick / 2 + 2;
-
-  // Enumerate interior edges.
-  const horzEdges: { row: number; col: number; level: number }[] = [];
-  for (let r = 1; r < level.height; r++) {
-    for (let c = 0; c < level.width; c++) {
-      if (level.tiles[r][c].isVoid || level.tiles[r - 1][c].isVoid) continue;
-      const archLevel = level.tiles[r][c].edgeArchTop ?? 0;
-      if (edgeMode || archLevel > 0) horzEdges.push({ row: r, col: c, level: archLevel });
-    }
-  }
-  const vertEdges: { row: number; col: number; level: number }[] = [];
-  for (let r = 0; r < level.height; r++) {
-    for (let c = 1; c < level.width; c++) {
-      if (level.tiles[r][c].isVoid || level.tiles[r][c - 1].isVoid) continue;
-      const archLevel = level.tiles[r][c].edgeArchLeft ?? 0;
-      if (edgeMode || archLevel > 0) vertEdges.push({ row: r, col: c, level: archLevel });
+  // The arches on the board. With any tool a right click on one erases it: a strip on its line takes the click, trimmed
+  // at both ends so it stays out of the corners. On small cells it shrinks with them, so the cells can still be hit.
+  const hitThick = Math.min(cellSize / 2, Math.max(14, Math.min(22, Math.round(cellSize * 0.3))));
+  const cornerTrim = Math.min(cellSize / 4, hitThick / 2 + 2);
+  const arches: { row: number; col: number; level: number; side: 'top' | 'left' }[] = [];
+  for (const side of ['top', 'left'] as const) {
+    for (let r = side === 'top' ? 1 : 0; r < level.height; r++) {
+      for (let c = side === 'left' ? 1 : 0; c < level.width; c++) {
+        const archLevel = (side === 'top' ? level.tiles[r][c].edgeArchTop : level.tiles[r][c].edgeArchLeft) ?? 0;
+        const beyond = side === 'top' ? level.tiles[r - 1][c] : level.tiles[r][c - 1];
+        if (archLevel > 0 && !level.tiles[r][c].isVoid && !beyond.isVoid) arches.push({ row: r, col: c, level: archLevel, side });
+      }
     }
   }
 
@@ -532,15 +515,16 @@ export default function Grid({
 
         <BeamLayer level={level} size={cellSize} closed={wallClosed} />
 
-        {[...horzEdges.map((e) => ({ ...e, vertical: false })), ...vertEdges.map((e) => ({ ...e, vertical: true }))].filter((e) => e.level > 0).map((e) => {
+        {arches.map(({ row, col, level: size, side }) => {
+          const vertical = side === 'left';
           // A cell square around the middle of the border. The beam stands behind the row in front of it; the sign is never covered.
           const box = {
-            left: (e.vertical ? e.col - 0.5 : e.col) * cellSize, top: (e.vertical ? e.row : e.row - 0.5) * cellSize, width: cellSize, height: cellSize,
+            left: (vertical ? col - 0.5 : col) * cellSize, top: (vertical ? row : row - 0.5) * cellSize, width: cellSize, height: cellSize,
           };
           return (
-            <Fragment key={`${e.vertical ? 'v' : 'h'}-${e.row}-${e.col}`}>
-              <div className="arch" style={{ ...box, zIndex: rowZ(e.row, 1) }}><ArchArt level={e.level} vertical={e.vertical} part="beam" /></div>
-              <div className="arch" style={{ ...box, zIndex: rowZ(e.row, 5) }}><ArchArt level={e.level} vertical={e.vertical} part="sign" /></div>
+            <Fragment key={`${side}-${row}-${col}`}>
+              <div className="arch" style={{ ...box, zIndex: rowZ(row, 1) }}><ArchArt level={size} vertical={vertical} part="beam" /></div>
+              <div className="arch" style={{ ...box, zIndex: rowZ(row, 5) }}><ArchArt level={size} vertical={vertical} part="sign" /></div>
             </Fragment>
           );
         })}
@@ -553,88 +537,39 @@ export default function Grid({
             top: moveGhost.copyMarker.row * cellSize - 4,
           }}>+</div>
         )}
-        {refusedCell && (
-          <div key={refusedCell.at} className="refused-cell" style={{
-            left: refusedCell.col * cellSize, top: refusedCell.row * cellSize, width: cellSize, height: cellSize,
-          }} />
-        )}
-        {editable && (
-          <HoverLayer stackRef={stackRef} rows={level.height} cols={level.width} size={cellSize}
-            preview={moveGhost ? undefined : placementPreview} onHover={onHoverCell} />
+        {editable && !edgeMode && !moveGhost && (
+          <HoverLayer stackRef={stackRef} rows={level.height} cols={level.width} size={cellSize} />
         )}
 
-        {/* Edge hit strips — strictly on edges, never on corners. In ordinary
-            tile-editing mode, only existing arches get a strip so right-click
-            can erase them without exposing every grid edge. */}
-        {(edgeMode || horzEdges.length > 0 || vertEdges.length > 0) && (
-          <div className="edge-hits" style={{ position: 'absolute', inset: 0, pointerEvents: 'none' }}>
-            {horzEdges.map(e => (
-              <div key={`hh-${e.row}-${e.col}`} className="edge-hit edge-hit-h"
-                style={{
-                  position: 'absolute',
-                  left: e.col * cellSize + cornerTrim,
-                  top: e.row * cellSize - hitThick / 2,
-                  width: Math.max(0, cellSize - 2 * cornerTrim),
-                  height: hitThick,
-                }}
-                onMouseDown={(ev) => {
-                  ev.stopPropagation();
-                  if (ev.button === 0) {
-                    if (edgeMode) {
-                      dragButtonRef.current = 'left-edge';
-                      onEdgeClick?.(e.row, e.col, 'top');
-                    }
-                    else {
-                      const bounds = ev.currentTarget.getBoundingClientRect();
-                      const row = ev.clientY < bounds.top + bounds.height / 2 ? e.row - 1 : e.row;
-                      interactionRef.current.onCellClick?.(row, e.col, ev.ctrlKey || ev.metaKey);
-                    }
-                  }
-                  else if (ev.button === 2) {
-                    ev.preventDefault();
+        {edgeMode ? (
+          <EdgeLayer level={level} size={cellSize} onPlace={onEdgeClick} onPaint={onEdgePaint} onErase={onEdgeErase} onEraseCell={onCellErase} />
+        ) : editable && arches.length > 0 && (
+          <div className="edge-hits">
+            {arches.map(({ row, col, side }) => (
+              <div key={`${side}-${row}-${col}`} className="edge-hit"
+                style={side === 'top'
+                  ? { left: col * cellSize + cornerTrim, top: row * cellSize - hitThick / 2, width: cellSize - 2 * cornerTrim, height: hitThick }
+                  : { left: col * cellSize - hitThick / 2, top: row * cellSize + cornerTrim, width: hitThick, height: cellSize - 2 * cornerTrim }}
+                onMouseDown={(event) => {
+                  event.stopPropagation();
+                  if (event.button === 0) {
+                    // Not for the arch: the cell on that side of the line gets the click.
+                    const bounds = event.currentTarget.getBoundingClientRect();
+                    const before = side === 'top'
+                      ? event.clientY < bounds.top + bounds.height / 2
+                      : event.clientX < bounds.left + bounds.width / 2;
+                    interactionRef.current.onCellClick?.(
+                      side === 'top' && before ? row - 1 : row, side === 'left' && before ? col - 1 : col, event.ctrlKey || event.metaKey,
+                    );
+                  } else if (event.button === 2) {
+                    event.preventDefault();
                     dragButtonRef.current = 'right-edge';
-                    interactionRef.current.onEdgeErase?.(e.row, e.col, 'top');
+                    interactionRef.current.onEdgeErase?.(row, col, side);
                   }
                 }}
                 onMouseEnter={() => {
-                  if (dragButtonRef.current === 'left-edge') interactionRef.current.onEdgePaint?.(e.row, e.col, 'top');
-                  else if (dragButtonRef.current === 'right-edge') interactionRef.current.onEdgeErase?.(e.row, e.col, 'top');
-                }}
-                onContextMenu={(ev) => { ev.preventDefault(); ev.stopPropagation(); }} />
-            ))}
-            {vertEdges.map(e => (
-              <div key={`vh-${e.row}-${e.col}`} className="edge-hit edge-hit-v"
-                style={{
-                  position: 'absolute',
-                  left: e.col * cellSize - hitThick / 2,
-                  top: e.row * cellSize + cornerTrim,
-                  width: hitThick,
-                  height: Math.max(0, cellSize - 2 * cornerTrim),
-                }}
-                onMouseDown={(ev) => {
-                  ev.stopPropagation();
-                  if (ev.button === 0) {
-                    if (edgeMode) {
-                      dragButtonRef.current = 'left-edge';
-                      onEdgeClick?.(e.row, e.col, 'left');
-                    }
-                    else {
-                      const bounds = ev.currentTarget.getBoundingClientRect();
-                      const col = ev.clientX < bounds.left + bounds.width / 2 ? e.col - 1 : e.col;
-                      interactionRef.current.onCellClick?.(e.row, col, ev.ctrlKey || ev.metaKey);
-                    }
-                  }
-                  else if (ev.button === 2) {
-                    ev.preventDefault();
-                    dragButtonRef.current = 'right-edge';
-                    interactionRef.current.onEdgeErase?.(e.row, e.col, 'left');
-                  }
-                }}
-                onMouseEnter={() => {
-                  if (dragButtonRef.current === 'left-edge') interactionRef.current.onEdgePaint?.(e.row, e.col, 'left');
-                  else if (dragButtonRef.current === 'right-edge') interactionRef.current.onEdgeErase?.(e.row, e.col, 'left');
-                }}
-                onContextMenu={(ev) => { ev.preventDefault(); ev.stopPropagation(); }} />
+                  if (dragButtonRef.current === 'right-edge') interactionRef.current.onEdgeErase?.(row, col, side);
+                }} />
             ))}
           </div>
         )}

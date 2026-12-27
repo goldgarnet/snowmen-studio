@@ -1,13 +1,10 @@
 import type { GameObject, Level, SunDirection, Tile, TriangleCorner } from '../types';
-import { buttonMass } from '../engine/helpers';
-import {
-  GROUP_COLOR_NAMES, buttonColor, buttonKind, storedColor, wallColor, wallKind, type GroupKind,
-} from './buttonGroups';
+import { buttonColor, storedColor, type GroupKind } from './buttonGroups';
 import { createDefaultTile } from './level';
 import { brushRefusal } from './tileRules';
 
-// What the map editor's tools do to one cell. Pure functions over a Level, so a click, the
-// ghost under the mouse, the eyedropper and the status line all follow the same rules.
+// What the map editor's tools do to one cell. A pure function over a Level, so it can be tested
+// without the screen (test/editor/run.cjs).
 
 export type EditorTool =
   | 'select'
@@ -63,8 +60,6 @@ export interface PaintResult {
   refused: string | null;
 }
 
-export const VOID_CELL_MSG = '땅이 없는 칸입니다. ‘땅 복원’을 먼저 쓰세요';
-
 // Object tools place an object in the cell; they clear any hole there first (an object
 // can't sit on a hole), matching the "no objects on holes" rule.
 const OBJECT_TOOLS: ReadonlySet<EditorTool> = new Set<EditorTool>([
@@ -77,9 +72,7 @@ export function paintCell(level: Level, row: number, col: number, tool: EditorTo
 
   // Removed ground is deliberately inert. Restore it before painting terrain or placing an
   // object, so invisible authored data cannot hide inside the board mask.
-  if (tile.isVoid && tool !== 'removeGround' && tool !== 'restoreGround') {
-    return { changed: false, refused: tool === 'eraser' ? null : VOID_CELL_MSG };
-  }
+  if (tile.isVoid && tool !== 'removeGround' && tool !== 'restoreGround') return { changed: false, refused: null };
 
   // Same-cell rules (tileRules.ts): a brush that would make a forbidden pair — a button
   // with a crack or hole, a triangle with a yellow/red button or wall, red with red or
@@ -337,116 +330,4 @@ function eraseTop(level: Level, row: number, col: number, baseGround: PaintOptio
       if (baseGround) tile.isWarm = baseGround === 'warm';
       break;
   }
-}
-
-export interface PickedTool {
-  tool: EditorTool;
-  /** The settings that paint the same thing again. */
-  options: Partial<Omit<PaintOptions, 'color' | 'baseGround'>> & { color?: number };
-}
-
-/** Eyedropper: the tool (and its settings) that paints what lies on top of this cell. */
-export function pickTool(tile: Tile, object: GameObject | null): PickedTool {
-  if (tile.isVoid) return { tool: 'removeGround', options: {} };
-  switch (layersOf(tile, object)[0]) {
-    case 'object':
-      return pickObject(object!);
-    case 'triangle':
-      return { tool: 'triangle', options: { corner: tile.triangle } };
-    case 'crack':
-      return { tool: tile.isWarm ? 'crackWarm' : 'crackCool', options: {} };
-    case 'hole':
-      return { tool: 'hole', options: {} };
-    case 'orWall':
-      return { tool: 'redWall', options: { color: wallColor(tile, 'or') } };
-    case 'andWall':
-      return { tool: 'yellowWall', options: { color: wallColor(tile, 'and') } };
-    case 'orButton':
-      return { tool: 'redButton', options: { color: buttonColor(tile, 'or'), mass: buttonMass(tile) } };
-    case 'andButton':
-      return { tool: 'yellowButton', options: { color: buttonColor(tile, 'and'), mass: buttonMass(tile) } };
-    case 'greenButton':
-      return { tool: 'keyTile', options: { mass: buttonMass(tile) } };
-    case 'soulPlate':
-      return { tool: 'soulSwap', options: {} };
-    case 'tunnel':
-      return { tool: tile.isColumnArch ? 'columnTunnel' : 'rowTunnel', options: {} };
-    case 'flake':
-      return { tool: 'flake', options: {} };
-    case 'goal':
-      return { tool: 'goal', options: {} };
-    default:
-      return { tool: tile.isWarm ? 'warm' : 'cool', options: {} };
-  }
-}
-
-function pickObject(object: GameObject): PickedTool {
-  switch (object.type) {
-    case 'player':
-      return { tool: 'player', options: {} };
-    case 'snowball':
-      return { tool: object.size >= 2 ? 'snowballLarge' : 'snowballSmall', options: {} };
-    case 'snowman':
-      return { tool: object.size >= 3 ? 'snowman3' : object.size === 2 ? 'snowman2' : 'snowman1', options: {} };
-    case 'wall':
-      return { tool: 'wall', options: {} };
-    case 'block':
-      return { tool: 'block', options: {} };
-    case 'tree':
-      return { tool: 'tree', options: { treeHeight: object.treeHeight ?? 1 } };
-    case 'laser':
-      return { tool: 'laser', options: { laserDirection: object.laserDirection ?? 'right' } };
-  }
-}
-
-const ARROW: Record<SunDirection, string> = { left: '←', right: '→', up: '↑', down: '↓' };
-const CORNER: Record<TriangleCorner, string> = { tl: '◤', tr: '◥', bl: '◣', br: '◢' };
-
-/** The names of what is in a cell, from the top down to the ground. */
-export function describeCell(tile: Tile, object: GameObject | null): string[] {
-  if (tile.isVoid) return ['땅 없음'];
-  const button = buttonKind(tile);
-  const wall = wallKind(tile);
-  const group = (kind: GroupKind | null, color: number) => `${GROUP_COLOR_NAMES[color]} ${kind === 'or' ? 'OR' : 'AND'}`;
-  const names = layersOf(tile, object).map((layer) => {
-    switch (layer) {
-      case 'object': return describeObject(object!);
-      case 'triangle': return `삼각 벽 ${CORNER[tile.triangle!]}`;
-      case 'crack': return tile.isWarm ? '따뜻한 균열' : '균열';
-      case 'hole': return '구멍';
-      case 'orWall':
-      case 'andWall': return `${group(wall, wallColor(tile, wall!))} 벽`;
-      case 'orButton':
-      case 'andButton': return `${group(button, buttonColor(tile, button!))} 버튼(질량 ${buttonMass(tile)})`;
-      case 'greenButton': return `목적지 버튼(질량 ${buttonMass(tile)})`;
-      case 'soulPlate': return '영혼 발판';
-      case 'tunnel': return tile.isColumnArch ? '가로 터널' : '세로 터널';
-      case 'flake': return '눈꽃';
-      case 'goal': return '목적지';
-      // A tunnel is shaded by itself; only shade on open ground is worth a name.
-      case 'shade': return tile.isRowArch || tile.isColumnArch ? '' : '그늘';
-    }
-  }).filter(Boolean);
-  if (!tile.isHole && !tile.isCrack) names.push(tile.isWarm ? '따뜻한 땅' : '눈 바닥');
-  return names;
-}
-
-function describeObject(object: GameObject): string {
-  switch (object.type) {
-    case 'player': return `플레이어(크기 ${object.size})`;
-    case 'snowball': return `눈덩이(크기 ${object.size})`;
-    case 'snowman': return `눈사람(크기 ${object.size})`;
-    case 'wall': return '벽';
-    case 'block': return '블록';
-    case 'tree': return `나무(높이 ${object.treeHeight ?? 1})`;
-    case 'laser': return `레이저 ${ARROW[object.laserDirection ?? 'right']}`;
-  }
-}
-
-/** Whether the map has the two things every map needs. */
-export function missingEssentials(level: Level): { player: boolean; goal: boolean } {
-  return {
-    player: !level.objects.some((line) => line.some((object) => object?.type === 'player')),
-    goal: !level.tiles.some((line) => line.some((tile) => tile.isGoal)),
-  };
 }

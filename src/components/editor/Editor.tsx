@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
-import { Level, SunDirection, Tile, GameObject } from '../../types';
+import { Level, SunDirection, Tile, GameObject, TriangleCorner } from '../../types';
 import { createDefaultTile, createLevel, cloneLevel, deserializeLevel } from '../../utils/level';
 import { encodeLevelCode, decodeLevelCode } from '../../utils/levelCode';
 import { cycleBlock } from '../../utils/blockCycle';
@@ -7,32 +7,103 @@ import {
   countGroup, freeColor, listGroups, swapColor, swapGroupColors,
   type GroupColors, type GroupKind,
 } from '../../utils/buttonGroups';
-import { missingEssentials, paintCell, pickTool, type EditorTool, type PaintOptions } from '../../utils/editorPaint';
-import { recalcShadows } from '../../engine/shadow';
+import { paintCell, type EditorTool } from '../../utils/editorPaint';
+import GroupPicker from './GroupPicker';
+import { GROUP_PALETTES } from './groupPalette';
 import { isPlayerInLaserBeam } from '../../engine/turn';
 import { cellConflicts } from '../../utils/tileRules';
 import { continueResize, type ResizeSession } from '../../utils/resize';
-import type { PlacementPreview } from './board/HoverLayer';
-import { EditorHelp, EditorStatus, type EditorStatusApi } from './EditorStatus';
 import Grid from './Grid';
-import GroupPicker from './GroupPicker';
-import { DRAG_TOOLS, EDGE_TOOLS, FILL_HOTKEYS, TOOLS, matchesHotkey, toolGroupKind } from './toolCatalog';
-import { Stepper, ToolPalette, type ToolSettingsPatch } from './ToolPalette';
-import { ToolPicture } from './ToolPicture';
 import './Editor.css';
 
 export type { EditorTool };
 
 type TerrainFillMode = 'warm' | 'cool';
+type Hotkey = { code: string; label: string; ctrlKey?: boolean; shiftKey?: boolean; altKey?: boolean };
 
+const DRAG_TOOLS: EditorTool[] = ['warm', 'cool', 'removeGround', 'restoreGround', 'flake', 'soulSwap', 'keyTile', 'yellowButton', 'yellowWall', 'redButton', 'redWall', 'hole', 'crackWarm', 'crackCool', 'wall', 'eraser'];
+
+// The eraser is intentionally not an edge tool: edge-mode exposes every grid
+// edge and would intercept ordinary tile editing near cell borders. Existing
+// edge arches remain right-clickable in Grid regardless of the selected tool.
+const EDGE_TOOLS: EditorTool[] = ['edgeArch1', 'edgeArch2'];
+
+// Tools with their own settings (direction, height, required mass).
+const OPTION_TOOLS: EditorTool[] = ['triangle', 'laser', 'tree', 'keyTile', 'yellowButton', 'redButton'];
+
+// Tool shortcuts follow the editor's top-to-bottom, left-to-right layout. Use
+// KeyboardEvent.code below so they work even while a Korean IME is active.
+const TOOL_HOTKEYS: Partial<Record<EditorTool, Hotkey>> = {
+  select: { code: 'Backquote', label: '`' },
+  removeGround: { code: 'KeyX', label: 'X' },
+  restoreGround: { code: 'KeyX', label: 'X', shiftKey: true },
+  warm: { code: 'KeyH', label: 'H' },
+  cool: { code: 'KeyC', label: 'C' },
+  crackWarm: { code: 'KeyD', label: 'D' },
+  crackCool: { code: 'KeyD', label: 'D', shiftKey: true },
+  edgeArch1: { code: 'BracketLeft', label: '[' },
+  edgeArch2: { code: 'BracketRight', label: ']' },
+  hole: { code: 'Digit0', label: '0' },
+  goal: { code: 'KeyG', label: 'G' },
+  player: { code: 'KeyP', label: 'P' },
+  wall: { code: 'KeyW', label: 'W' },
+  tree: { code: 'KeyT', label: 'T' },
+  snowballLarge: { code: 'Digit2', label: '2' },
+  snowballSmall: { code: 'Digit1', label: '1' },
+  block: { code: 'KeyB', label: 'B' },
+  flake: { code: 'KeyF', label: 'F' },
+  columnTunnel: { code: 'KeyG', label: 'G', shiftKey: true },
+  rowTunnel: { code: 'KeyV', label: 'V', shiftKey: true },
+  snowman1: { code: 'Digit1', label: '1', shiftKey: true },
+  snowman2: { code: 'Digit2', label: '2', shiftKey: true },
+  snowman3: { code: 'Digit3', label: '3', shiftKey: true },
+  triangle: { code: 'KeyV', label: 'V' },
+  keyTile: { code: 'KeyK', label: 'K' },
+  yellowWall: { code: 'KeyY', label: 'Y' },
+  yellowButton: { code: 'KeyY', label: 'Y', shiftKey: true },
+  redWall: { code: 'KeyR', label: 'R' },
+  redButton: { code: 'KeyR', label: 'R', shiftKey: true },
+  laser: { code: 'KeyL', label: 'L' },
+  soulSwap: { code: 'KeyS', label: 'S' },
+  eraser: { code: 'KeyE', label: 'E' },
+};
+
+const TERRAIN_FILL_HOTKEYS: Record<TerrainFillMode, Hotkey> = {
+  warm: { code: 'KeyH', label: 'H', shiftKey: true },
+  cool: { code: 'KeyC', label: 'C', shiftKey: true },
+};
+
+function matchesHotkey(event: KeyboardEvent, hotkey: Hotkey) {
+  const hasControl = event.ctrlKey || event.metaKey;
+  return hotkey.code === event.code
+    && Boolean(hotkey.shiftKey) === event.shiftKey
+    && Boolean(hotkey.ctrlKey) === hasControl
+    && Boolean(hotkey.altKey) === event.altKey;
+}
+
+function hotkeyLabel(hotkey: Hotkey) {
+  const prefix = hotkey.ctrlKey ? 'C' : hotkey.altKey ? 'A' : hotkey.shiftKey ? '⬆' : '';
+  return `${prefix}${hotkey.label}`;
+}
+
+function hotkeyTitle(hotkey: Hotkey) {
+  const prefix = hotkey.ctrlKey ? 'Ctrl+' : hotkey.altKey ? 'Option+' : hotkey.shiftKey ? 'Shift+' : '';
+  return `${prefix}${hotkey.label}`;
+}
+
+/** The green button without its cell. */
+function GreenButtonIcon({ size }: { size: number }) {
+  return (
+    <svg width={size} height={size} viewBox="7 7 26 26" aria-hidden="true">
+      <rect x="8.5" y="8.5" width="23" height="23" rx="3.5" fill="#3fbf6a" stroke="#268a48" strokeWidth="1.8" opacity="0.95" />
+      <polygon points="20.0,10.1 23.9,15.3 30.1,17.4 26.4,22.8 26.2,29.3 20.0,27.4 13.8,29.3 13.6,22.8 9.9,17.4 16.1,15.3"
+        fill="#eafff0" stroke="#eafff0" strokeWidth="1" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+const TRI_LABEL: Record<TriangleCorner, string> = { tl: '◤', tr: '◥', bl: '◣', br: '◢' };
 const PLAYER_LASER_MSG = '플레이어가 시작하자마자 레이저에 맞는 배치는 만들 수 없습니다';
-
-// A map dimension may be 1..30 (1-wide/1-tall maps are allowed; the map code stores a
-// dimension of 1 via a reserved 5-bit pattern — see levelCode).
-const DIM_MIN = 1;
-const DIM_MAX = 30;
-
-const SUN_NAME: Record<SunDirection, string> = { left: '왼쪽', right: '오른쪽', up: '위', down: '아래' };
 
 interface Pos { r: number; c: number; }
 
@@ -114,14 +185,11 @@ export interface EditorToolbarApi {
 const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level, setLevel, onHistoryChange, initialSession, onSessionChange }, ref) {
   const [selectedTool, setSelectedTool] = useState<EditorTool>(initialSession?.tool ?? 'select');
   const [terrainFillMode, setTerrainFillMode] = useState<TerrainFillMode | null>('cool');
-  const [settings, setSettings] = useState<Required<ToolSettingsPatch>>({
-    treeHeight: 2,
-    laserDirection: 'right',
-    // 목적지 · AND · OR 버튼을 놓을 때의 요구 질량(1~3). 2026-11-13 팀 결정: 질량 = 크기.
-    mass: 1,
-    corner: 'tl',
-  });
-  const changeSettings = useCallback((patch: ToolSettingsPatch) => setSettings((now) => ({ ...now, ...patch })), []);
+  const [treeHeight, setTreeHeight] = useState<number>(2);
+  const [laserDir, setLaserDir] = useState<'right'|'left'|'up'|'down'>('right');
+  // 초록 · 노랑 · 빨강 버튼을 놓을 때의 요구 질량(1~3). 2026-11-13 팀 결정: 질량 = 크기.
+  const [buttonMassChoice, setButtonMassChoice] = useState<1 | 2 | 3>(1);
+  const [triCorner, setTriCorner] = useState<TriangleCorner>('tl');
   const [groupState, setGroupState] = useState<GroupState>(
     initialSession?.groups ?? { empty: { and: [], or: [] }, active: { and: 0, or: 1 } },
   );
@@ -129,28 +197,16 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
   // An undo or import can remove the active group: fall back to the rule's first one.
   const activeColor = (kind: GroupKind) =>
     (groups[kind].includes(groupState.active[kind]) ? groupState.active[kind] : groups[kind][0]);
-  const andColor = activeColor('and');
-  const orColor = activeColor('or');
-  const paintOptions = useMemo<PaintOptions>(() => ({
-    ...settings, color: { and: andColor, or: orColor }, baseGround: terrainFillMode,
-  }), [settings, andColor, orColor, terrainFillMode]);
-  const [showHelp, setShowHelp] = useState(false);
   const [showImportExport, setShowImportExport] = useState(false);
   const [jsonText, setJsonText] = useState('');
   const [copyMsg, setCopyMsg] = useState(false);
   // Short notice shown when a placement is refused (e.g. an unsupported tile combination).
   const [placeMsg, setPlaceMsg] = useState<string | null>(null);
   const placeMsgTimerRef = useRef<number | null>(null);
-  const showPlaceMsg = useCallback((msg: string) => {
+  const showPlaceMsg = (msg: string) => {
     setPlaceMsg(msg);
     if (placeMsgTimerRef.current !== null) window.clearTimeout(placeMsgTimerRef.current);
     placeMsgTimerRef.current = window.setTimeout(() => setPlaceMsg(null), 2200);
-  }, []);
-  // The cell that refused the last click: it shakes.
-  const [refusedCell, setRefusedCell] = useState<{ row: number; col: number; at: number } | null>(null);
-  const refuseAt = (row: number, col: number, msg: string) => {
-    showPlaceMsg(msg);
-    setRefusedCell({ row, col, at: performance.now() });
   };
   // The board painted so far by the current press-and-drag; null until its first real edit.
   const dragLevelRef = useRef<Level | null>(null);
@@ -418,7 +474,6 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
       if (e.key === 'Escape') {
-        if (showHelp) { setShowHelp(false); return; }
         if (selectedTool !== 'select') setSelectedTool('select');
         else setSelection(new Set());
         setDrag(null);
@@ -437,7 +492,7 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selection, level, selectedTool, setLevel, showHelp]);
+  }, [selection, level, selectedTool, setLevel]);
 
   // Undo/redo keyboard shortcuts (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl+Y).
   useEffect(() => {
@@ -458,38 +513,74 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     return () => window.removeEventListener('keydown', onKey);
   }, [undoStack, redoStack, level]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // One visit to the size controls is one undo step, and cells cut off on the way come back
-  // when the map grows again (resize.ts).
+  // Local string state for width/height inputs so users can clear them.
+  const [widthInput, setWidthInput] = useState<string>(level.width.toString());
+  const [heightInput, setHeightInput] = useState<string>(level.height.toString());
+  // 실행취소·다시 실행 등으로 맵 크기가 바뀌면 입력칸 숫자도 따라간다(크기가 그대로면 입력 중인 빈칸은 둔다).
+  const [shownSize, setShownSize] = useState({ width: level.width, height: level.height });
+  if (shownSize.width !== level.width || shownSize.height !== level.height) {
+    setShownSize({ width: level.width, height: level.height });
+    if (shownSize.width !== level.width) setWidthInput(level.width.toString());
+    if (shownSize.height !== level.height) setHeightInput(level.height.toString());
+  }
+
+  // A map dimension may be 1..30 (1-wide/1-tall maps are allowed; the map code stores a
+  // dimension of 1 via a reserved 5-bit pattern — see levelCode). Keep the raw text in
+  // local state so the field can be cleared/partially typed, but only actually resize on
+  // a valid dimension, and snap the field back on blur.
+  const DIM_MIN = 1, DIM_MAX = 30;
   const resizeSessionRef = useRef<ResizeSession | null>(null);
+  const handleWidthChange = (raw: string) => {
+    setWidthInput(raw);
+    const n = parseInt(raw, 10);
+    if (!isNaN(n) && n >= DIM_MIN && n <= DIM_MAX) resizeMap(n, level.height);
+  };
+  const handleHeightChange = (raw: string) => {
+    setHeightInput(raw);
+    const n = parseInt(raw, 10);
+    if (!isNaN(n) && n >= DIM_MIN && n <= DIM_MAX) resizeMap(level.width, n);
+  };
+  const handleWidthBlur = () => {
+    resizeSessionRef.current = null;
+    const n = parseInt(widthInput, 10);
+    if (isNaN(n) || n < DIM_MIN || n > DIM_MAX) setWidthInput(level.width.toString());
+  };
+  const handleHeightBlur = () => {
+    resizeSessionRef.current = null;
+    const n = parseInt(heightInput, 10);
+    if (isNaN(n) || n < DIM_MIN || n > DIM_MAX) setHeightInput(level.height.toString());
+  };
 
   // Q-07: the player must not start inside a laser beam (it would die before the first
   // move). An edit that newly creates that situation is refused; a level that already
   // had it (e.g. an imported code) is not blocked edit by edit.
-  const putsPlayerInBeam = (next: Level, prev: Level) => isPlayerInLaserBeam(next) && !isPlayerInLaserBeam(prev);
+  const refusesPlayerInBeam = (next: Level, prev: Level) => {
+    if (!isPlayerInLaserBeam(next) || isPlayerInLaserBeam(prev)) return false;
+    showPlaceMsg(PLAYER_LASER_MSG);
+    return true;
+  };
 
   // The cell whose block the current press advanced. Re-entering it during the same drag
   // must not paint the sidebar value back over the new one.
   const cycledCellRef = useRef<Pos | null>(null);
 
-  const paintKind = toolGroupKind(selectedTool);
-  const toolGroup = paintKind ? paintOptions.color[paintKind] : undefined;
+  const toolGroup = selectedTool === 'yellowButton' ? activeColor('and') : selectedTool === 'redButton' ? activeColor('or') : undefined;
 
-  // What a click with `tool` does to this cell of `base`: advance the block already there, or
-  // paint. The click, the drag and the ghost under the mouse all ask here.
-  const attempt = (base: Level, row: number, col: number, tool: EditorTool, mayCycle: boolean):
-  { next: Level | null; refused: string | null; cycled: boolean } => {
-    const next = cloneLevel(base);
-    if (mayCycle && cycleBlock(next, row, col, tool, toolGroup)) {
-      // A value that would shoot the player at the start is skipped, so a laser next to the
-      // player can still be turned to the directions after it.
-      for (let step = 0; step < 2 && putsPlayerInBeam(next, base); step++) cycleBlock(next, row, col, tool, toolGroup);
-      if (putsPlayerInBeam(next, base)) return { next: null, refused: PLAYER_LASER_MSG, cycled: true };
-      return { next, refused: null, cycled: true };
+  // Returns true when the click landed on a block that the selected tool can advance.
+  const cycleCell = (row: number, col: number): boolean => {
+    const newLevel = cloneLevel(level);
+    if (!cycleBlock(newLevel, row, col, selectedTool, toolGroup)) return false;
+    // A value that would shoot the player at the start is skipped, so a laser next to the
+    // player can still be turned to the directions after it.
+    for (let step = 0; step < 2 && refusesPlayerInBeam(newLevel, level); step++) {
+      cycleBlock(newLevel, row, col, selectedTool, toolGroup);
     }
-    const { changed, refused } = paintCell(next, row, col, tool, paintOptions);
-    if (refused) return { next: null, refused, cycled: false };
-    if (changed && putsPlayerInBeam(next, base)) return { next: null, refused: PLAYER_LASER_MSG, cycled: false };
-    return { next: changed ? next : null, refused: null, cycled: false };
+    if (refusesPlayerInBeam(newLevel, level)) return true;
+    pushUndo();
+    cycledCellRef.current = { r: row, c: col };
+    dragLevelRef.current = newLevel;
+    setLevel(newLevel);
+    return true;
   };
 
   const handleCellClick = (row: number, col: number, toggleSelection = false) => {
@@ -501,13 +592,15 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     // A refused click leaves no board of its own, so a drag that follows it must start from
     // the current one — not from what an earlier drag left here.
     dragLevelRef.current = null;
-    const { next, refused, cycled } = attempt(level, row, col, selectedTool, true);
-    if (refused) refuseAt(row, col, refused);
-    if (cycled) cycledCellRef.current = { r: row, c: col };
-    if (!next) return;
+    if (cycleCell(row, col)) return;
+    const newLevel = cloneLevel(level);
+    if (!applyTool(newLevel, row, col, selectedTool)) return;
+    if (refusesPlayerInBeam(newLevel, level)) return;
     pushUndo();
-    if (cycled || DRAG_TOOLS.has(selectedTool)) dragLevelRef.current = next;
-    setLevel(next);
+    if (DRAG_TOOLS.includes(selectedTool)) {
+      dragLevelRef.current = newLevel;
+    }
+    setLevel(newLevel);
   };
 
   const handleCellDrag = (row: number, col: number) => {
@@ -515,57 +608,28 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
       handleSelectMove(row, col);
       return;
     }
-    if (!DRAG_TOOLS.has(selectedTool)) return;
+    if (!DRAG_TOOLS.includes(selectedTool)) return;
     if (cycledCellRef.current?.r === row && cycledCellRef.current.c === col) return;
-    const { next, refused } = attempt(dragLevelRef.current ?? level, row, col, selectedTool, false);
-    if (refused) refuseAt(row, col, refused);
-    if (!next) return;
-    if (dragLevelRef.current === null) pushUndo(); // the click changed nothing: the drag is the undo step
-    dragLevelRef.current = next;
-    setLevel(next);
+    const base = dragLevelRef.current ?? level;
+    const newLevel = cloneLevel(base);
+    if (!applyTool(newLevel, row, col, selectedTool)) return;
+    if (refusesPlayerInBeam(newLevel, base)) return;
+    if (dragLevelRef.current === null) pushUndo(); // the click was refused: the drag is the undo step
+    dragLevelRef.current = newLevel;
+    setLevel(newLevel);
   };
-
-  // The ghost under the mouse: the cell as a click would leave it.
-  const placementPreview = (row: number, col: number): PlacementPreview | null => {
-    if (EDGE_TOOLS.has(selectedTool)) return null;
-    if (selectedTool === 'select') return { tone: 'select' };
-    if (selectedTool === 'eraser') return { tone: 'erase' };
-    const { next, refused, cycled } = attempt(level, row, col, selectedTool, true);
-    if (refused) return { refused };
-    if (cycled) return { tone: 'cycle' }; // turning the piece already there: a ghost over it would only blur it
-    if (!next) return { tone: 'place' };
-    return { tone: next.tiles[row][col].isVoid ? 'erase' : 'place', tile: next.tiles[row][col], obj: next.objects[row][col] };
-  };
-
-  // Eyedropper: take the tool that would paint this cell again.
-  const pickCell = (row: number, col: number) => {
-    const { tool, options } = pickTool(level.tiles[row][col], level.objects[row][col]);
-    const { color, ...rest } = options;
-    if (Object.keys(rest).length > 0) changeSettings(rest);
-    const kind = toolGroupKind(tool);
-    if (kind && color !== undefined) setGroupState((state) => ({ ...state, active: { ...state.active, [kind]: color } }));
-    setSelectedTool(tool);
-    setSelection(new Set());
-    setDrag(null);
-  };
-
-  const hoverCellRef = useRef<{ row: number; col: number } | null>(null);
-  const statusRef = useRef<EditorStatusApi>(null);
-  const handleHoverCell = useCallback((cell: { row: number; col: number } | null) => {
-    hoverCellRef.current = cell;
-    statusRef.current?.hover(cell);
-  }, []);
 
   // Right-click uses the eraser tool's exact rules for cells. Existing edge
   // arches have their own precise right-click hit area in Grid.
   const eraseDragRef = useRef<Level | null>(null);
   const eraseCell = (row: number, col: number) => {
-    const { next, refused } = attempt(eraseDragRef.current ?? level, row, col, 'eraser', false);
-    if (refused) refuseAt(row, col, refused);
-    if (!next) return;
+    const base = eraseDragRef.current ?? level;
+    const newLevel = cloneLevel(base);
+    if (!applyTool(newLevel, row, col, 'eraser')) return;
+    if (refusesPlayerInBeam(newLevel, base)) return;
     if (eraseDragRef.current === null) pushUndo(); // one undo step per right-drag
-    eraseDragRef.current = next;
-    setLevel(next);
+    eraseDragRef.current = newLevel;
+    setLevel(newLevel);
   };
 
   // Right-clicking an edge arch can continue across other edge strips. Keep the
@@ -598,7 +662,7 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
   }, []);
 
   const handleEdgeClick = (row: number, col: number, side: 'top' | 'left') => {
-    if (!EDGE_TOOLS.has(selectedTool)) return;
+    if (!EDGE_TOOLS.includes(selectedTool)) return;
     const base = edgePaintDragRef.current ?? level;
     if (edgePaintDragRef.current === null) pushUndo();
     const newLevel = cloneLevel(base);
@@ -614,7 +678,7 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
   };
 
   const paintEdge = (row: number, col: number, side: 'top' | 'left') => {
-    if (!EDGE_TOOLS.has(selectedTool)) return;
+    if (!EDGE_TOOLS.includes(selectedTool)) return;
     const base = edgePaintDragRef.current ?? level;
     if (edgePaintDragRef.current === null) pushUndo();
     const newLevel = cloneLevel(base);
@@ -624,15 +688,28 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     setLevel(newLevel);
   };
 
+  // Mutates `lv`. Returns false when nothing changed — the tool may not touch this cell, or it
+  // already holds that — so the caller records no undo step and keeps the redo history.
+  const applyTool = (lv: Level, row: number, col: number, tool: EditorTool): boolean => {
+    const { changed, refused } = paintCell(lv, row, col, tool, {
+      treeHeight, laserDirection: laserDir, mass: buttonMassChoice, corner: triCorner,
+      color: { and: activeColor('and'), or: activeColor('or') }, baseGround: terrainFillMode,
+    });
+    if (refused) showPlaceMsg(refused);
+    return changed;
+  };
+
   const resizeMap = (newWidth: number, newHeight: number) => {
     // Clamp to the valid map range: 1..30.
     const w = Math.max(1, Math.min(30, newWidth));
     const h = Math.max(1, Math.min(30, newHeight));
     if (w === level.width && h === level.height) return;
     const session = continueResize(resizeSessionRef.current, level, w, h);
-    // One undo step for the whole visit to the size controls, not one per click or digit.
+    // One undo step for the whole visit to the field, not one per digit.
     if (session.base === level) pushUndo();
     resizeSessionRef.current = session;
+    setWidthInput(w.toString());
+    setHeightInput(h.toString());
     clampSelectionToBounds(w, h);
     setLevel(session.result);
   };
@@ -667,24 +744,20 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
 
-      if (e.key === '?') {
+      const terrainEntry = (Object.entries(TERRAIN_FILL_HOTKEYS) as [TerrainFillMode, Hotkey][])
+        .find(([, hotkey]) => matchesHotkey(e, hotkey));
+      if (terrainEntry) {
         e.preventDefault();
-        setShowHelp((open) => !open);
+        applyTerrainFill(terrainEntry[0]);
         return;
       }
 
-      const fill = (['warm', 'cool'] as const).find((ground) => matchesHotkey(e, FILL_HOTKEYS[ground]));
-      if (fill) {
-        e.preventDefault();
-        applyTerrainFill(fill);
-        return;
-      }
-
-      const tool = (Object.keys(TOOLS) as EditorTool[]).find((id) => matchesHotkey(e, TOOLS[id].hotkey));
-      if (!tool) return;
+      const entry = (Object.entries(TOOL_HOTKEYS) as [EditorTool, Hotkey][])
+        .find(([, hotkey]) => matchesHotkey(e, hotkey));
+      if (!entry) return;
 
       e.preventDefault();
-      selectTool(tool);
+      selectTool(entry[0]);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -732,6 +805,8 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
       : decodeLevelCode(text);
     if (imported) {
       pushUndo();
+      setWidthInput(imported.width.toString());
+      setHeightInput(imported.height.toString());
       clampSelectionToBounds(imported.width, imported.height);
       setLevel(imported);
       setShowImportExport(false);
@@ -752,6 +827,121 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     exportCode: handleExport,
     openImport,
   }), [undo, redo, resetMap, handleExport, openImport]);
+
+  // Tool metadata (label + emoji). The tile/object *grouping* below is purely a
+  // visual arrangement in the editor — the underlying tools/logic are unchanged
+  // (e.g. tunnels/buttons/soul-plate/triangle still set tile flags internally).
+  const TOOL_META: Record<string, { label: string; emoji: string }> = {
+    warm: { label: '따뜻함', emoji: '🟧' },
+    cool: { label: '차가움', emoji: '🟦' },
+    goal: { label: '골', emoji: '⭐' },
+    player: { label: '플레이어', emoji: '⛄' },
+    wall: { label: '벽', emoji: '🧱' },
+    tree: { label: '나무', emoji: '🌲' },
+    snowballLarge: { label: '크기 2', emoji: '⚪' },
+    snowballSmall: { label: '크기 1', emoji: '🔵' },
+    block: { label: '블록', emoji: '📦' },
+    flake: { label: '눈꽃', emoji: '❄️' },
+    columnTunnel: { label: '가로', emoji: '🚇' },
+    rowTunnel: { label: '세로', emoji: '🚇' },
+    snowman1: { label: '크기 1', emoji: '⛄' },
+    snowman2: { label: '크기 2', emoji: '⛄' },
+    snowman3: { label: '크기 3', emoji: '⛄' },
+    triangle: { label: '삼각 벽', emoji: '◢' },
+    yellowWall: { label: '벽', emoji: '🟨' },
+    keyTile: { label: '초록 버튼', emoji: '🟢' },
+    yellowButton: { label: '버튼', emoji: '🟡' },
+    redWall: { label: '벽', emoji: '🟥' },
+    redButton: { label: '버튼', emoji: '🛑' },
+    laser: { label: '레이저', emoji: '🔴' },
+    soulSwap: { label: '영혼 발판', emoji: '🌀' },
+    hole: { label: '구멍', emoji: '🕳️' },
+    crackWarm: { label: '따뜻함', emoji: '♨️' },
+    crackCool: { label: '차가움', emoji: '🧊' },
+    removeGround: { label: '땅 제거', emoji: '×' },
+    restoreGround: { label: '땅 복원', emoji: '⬜' },
+  };
+
+  // "타일" section: per-cell terrain features, grouped like the object tools.
+  // Ground removal/restoration instead live beside the map-wide terrain fills.
+  const tileGroups: { label: string; tools: EditorTool[] }[] = [
+    { label: '기본', tools: ['warm', 'cool'] },
+    { label: '균열', tools: ['crackWarm', 'crackCool'] },
+    { label: '아치', tools: ['edgeArch1', 'edgeArch2'] },
+    { label: '기타', tools: ['hole', 'goal'] },
+  ];
+
+  // "오브젝트" section: related tools are shown as clearly-labelled button groups.
+  const objectGroups: {
+    label?: string;
+    tools?: EditorTool[];
+    columns?: number;
+    subgroups?: { label: string; tools: EditorTool[] }[];
+    kind?: GroupKind;
+  }[] = [
+    { label: '기본', tools: ['player'] },
+    { label: '눈사람', tools: ['snowman1', 'snowman2', 'snowman3'] },
+    {
+      subgroups: [
+        { label: '눈덩이', tools: ['snowballSmall', 'snowballLarge'] },
+        { label: '눈꽃', tools: ['flake'] },
+      ],
+    },
+    { label: '장애물', tools: ['wall', 'tree', 'triangle', 'block'], columns: 2 },
+    { label: '터널', tools: ['columnTunnel', 'rowTunnel'] },
+    { label: 'AND', tools: ['yellowWall', 'yellowButton'], kind: 'and' },
+    { label: 'OR', tools: ['redWall', 'redButton'], kind: 'or' },
+    { label: '특수', tools: ['keyTile', 'laser', 'soulSwap'], columns: 2 },
+  ];
+
+  // The selected tool's own settings, shown right under the row that holds the tool.
+  const renderToolOptions = () => (
+    <div className="tool-options" key="options">
+      {selectedTool === 'triangle' && renderTriangleDirectionControl()}
+      {selectedTool === 'tree' && (
+        <div className="tree-height-input">
+          <label>
+            높이:
+            <input type="number" min={1} max={31} step={1} value={treeHeight}
+              onChange={(e) => {
+                const nextHeight = Number(e.target.value);
+                if (Number.isFinite(nextHeight)) setTreeHeight(Math.min(31, Math.max(1, Math.round(nextHeight))));
+              }} />
+          </label>
+        </div>
+      )}
+      {(selectedTool === 'keyTile' || selectedTool === 'yellowButton' || selectedTool === 'redButton') && (
+        <div className="tree-height-input">
+          <span style={{fontSize:12,color:'var(--text-dim)',marginBottom:4,display:'block'}}>요구 질량</span>
+          <div style={{display:'flex',gap:4}} role="group" aria-label="버튼 요구 질량">
+            {([1, 2, 3] as const).map((m) => (
+              <button key={m}
+                aria-pressed={buttonMassChoice === m}
+                title={m === 1 ? '무엇이든 올라가면 눌림' : `크기 ${m} 이상이 올라가야 눌림`}
+                style={{flex:1,padding:'3px 0',fontSize:13,fontWeight:700,background:buttonMassChoice===m?(toolGroup===undefined?'#2f9e57':GROUP_PALETTES[toolGroup].badge.on):'var(--surface)',color:buttonMassChoice===m?(toolGroup===undefined?'#fff':GROUP_PALETTES[toolGroup].badge.onText):'var(--text)',border:`1px solid ${buttonMassChoice===m?'transparent':'var(--border-strong)'}`,borderRadius:4,cursor:'pointer'}}
+                onClick={() => setButtonMassChoice(m)}>
+                {m}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {selectedTool === 'laser' && (
+        <div className="tree-height-input">
+          <span style={{fontSize:12,color:'var(--text-dim)',marginBottom:4,display:'block'}}>발사 방향</span>
+          <div style={{display:'flex',gap:4}}>
+            {(['left','right','up','down'] as const).map(d => (
+              <button key={d}
+                style={{flex:1,padding:'3px 0',fontSize:13,background:laserDir===d?'#c03020':'var(--surface)',color:laserDir===d?'#fff':'var(--text)',border:`1px solid ${laserDir===d?'transparent':'var(--border-strong)'}`,borderRadius:4,cursor:'pointer'}}
+                onClick={() => setLaserDir(d)}>
+                {d==='left'?'←':d==='right'?'→':d==='up'?'↑':'↓'}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
 
   const addGroup = (kind: GroupKind) => {
     const color = freeColor([...groups.and, ...groups.or]);
@@ -800,119 +990,220 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     );
   };
 
-  // I picks from the cell under the mouse, like Alt+click.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
-      if (e.code !== 'KeyI' || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !hoverCellRef.current) return;
-      e.preventDefault();
-      pickCell(hoverCellRef.current.row, hoverCellRef.current.col);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }); // pickCell reads the current board
+  // The button and AND/OR wall tools show the shape and color they will paint.
+  const paintedToolIcon = (id: EditorTool) => {
+    if (id === 'keyTile') return <GreenButtonIcon size={19} />;
+    const kind: GroupKind | null = id === 'yellowWall' || id === 'yellowButton' ? 'and'
+      : id === 'redWall' || id === 'redButton' ? 'or' : null;
+    if (!kind) return null;
+    const part = id === 'yellowWall' || id === 'redWall' ? 'wall' : kind;
+    return <span className={`group-icon ${part}`} aria-hidden="true"
+      style={{ background: GROUP_PALETTES[activeColor(kind)].wall.fill }} />;
+  };
 
-  // With shadows on, the editor shows where the shade falls at the start of the map.
-  const shownLevel = useMemo(() => {
-    if (!level.hasShadow) return level;
-    const shaded = cloneLevel(level);
-    recalcShadows(shaded);
-    return shaded;
-  }, [level]);
+  const hotkeyBadge = (id: EditorTool) => {
+    const hotkey = TOOL_HOTKEYS[id];
+    return hotkey && (
+      <kbd className="tool-hotkey" aria-label={`${hotkeyTitle(hotkey)} 키`}>
+        {hotkeyLabel(hotkey)}
+      </kbd>
+    );
+  };
 
-  const missing = useMemo(() => missingEssentials(level), [level]);
+  const renderToolButton = (id: EditorTool) => {
+    if (id === 'edgeArch1' || id === 'edgeArch2') {
+      return (
+        <button key={id}
+          className={`tool-btn ${selectedTool === id ? 'active' : ''}`}
+          onClick={() => selectTool(id)}
+          title={`단축키: ${hotkeyTitle(TOOL_HOTKEYS[id]!)}`}>
+          <span className={`tool-emoji arch-tool-icon ${id === 'edgeArch2' ? 'arch-tool-icon-tall' : ''}`}>
+            🏛️{id === 'edgeArch2' && <span>🏛️</span>}
+          </span>
+          {id === 'edgeArch1' ? '높이 1' : '높이 2'}{hotkeyBadge(id)}
+        </button>
+      );
+    }
+    const m = TOOL_META[id];
+    return (
+      <button key={id}
+        className={`tool-btn ${selectedTool === id ? 'active' : ''}`}
+        onClick={() => selectTool(id)}
+        title={`단축키: ${hotkeyTitle(TOOL_HOTKEYS[id]!)}`}>
+        {paintedToolIcon(id) ?? <span className={`tool-emoji ${id === 'removeGround' ? 'ground-remove-icon' : ''}`}>{m.emoji}</span>}{m.label}{hotkeyBadge(id)}
+      </button>
+    );
+  };
+
+  const renderToolRow = (ids: EditorTool[], columns = ids.length) => {
+    const selected = OPTION_TOOLS.includes(selectedTool) ? ids.indexOf(selectedTool) : -1;
+    const rowEnd = selected < 0 ? -1 : Math.min(ids.length, (Math.floor(selected / columns) + 1) * columns);
+    const buttons = ids.map(renderToolButton);
+    return (
+      <div className="tool-row" style={{ display: 'grid', gridTemplateColumns: `repeat(${columns}, 1fr)`, gap: 6 }}>
+        {rowEnd < 0 ? buttons : [...buttons.slice(0, rowEnd), renderToolOptions(), ...buttons.slice(rowEnd)]}
+      </div>
+    );
+  };
+
+  const renderTriangleDirectionControl = () => (
+    <div className="triangle-direction-control">
+      <span>삼각 방향</span>
+      <div>
+        {(['tl', 'tr', 'bl', 'br'] as TriangleCorner[]).map((corner) => (
+          <button key={corner}
+            className={triCorner === corner ? 'active' : ''}
+            onClick={() => setTriCorner(corner)}>
+            {TRI_LABEL[corner]}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 
   return (
     <div className="editor">
-      <ToolPalette tool={selectedTool} options={paintOptions} onSelect={selectTool} onSettings={changeSettings}
-        onFill={applyTerrainFill} renderGroups={renderGroupPicker} />
-
-      <div className="editor-main">
-        <div className="map-bar">
-          <span className="map-bar-item" onBlur={(event) => {
-            if (!event.currentTarget.contains(event.relatedTarget)) resizeSessionRef.current = null;
-          }}>
-            <span className="map-bar-label">크기</span>
-            <Stepper value={level.width} min={DIM_MIN} max={DIM_MAX} label="가로 칸 수" onChange={(width) => resizeMap(width, level.height)} />
-            <span aria-hidden="true">×</span>
-            <Stepper value={level.height} min={DIM_MIN} max={DIM_MAX} label="세로 칸 수" onChange={(height) => resizeMap(level.width, height)} />
-          </span>
-          <span className="map-bar-item">
-            <button type="button" className="map-switch" role="switch" aria-checked={level.hasShadow} onClick={toggleShadow}
-              title="켜면 물체가 그늘을 만들고, 그늘에서는 눈이 녹지 않습니다">
-              <i />그림자
+      <div className="editor-sidebar">
+        <section className="editor-section">
+          <h3>맵</h3>
+          <div className="size-controls">
+            <label>
+              가로:
+              <input type="number" min={1} max={30} value={widthInput}
+                onChange={(e) => handleWidthChange(e.target.value)}
+                onBlur={handleWidthBlur} />
+            </label>
+            <label>
+              세로:
+              <input type="number" min={1} max={30} value={heightInput}
+                onChange={(e) => handleHeightChange(e.target.value)}
+                onBlur={handleHeightBlur} />
+            </label>
+          </div>
+          <div className="shadow-control">
+            <button className={`shadow-toggle ${level.hasShadow ? 'on' : 'off'}`} onClick={toggleShadow}>
+              그림자: {level.hasShadow ? 'ON' : 'OFF'}
             </button>
             {level.hasShadow && (
-              <button type="button" className="sun-button" onClick={cycleSun} aria-label={`해 방향: ${SUN_NAME[level.sunDirection]}`}
-                title="해가 있는 쪽입니다. 클릭하면 바뀝니다. 그늘은 반대쪽에 생깁니다.">
-                ☀ {SUN_NAME[level.sunDirection]}
+              <button className="shadow-direction-cycle" onClick={cycleSun}
+                title="클릭해 해 방향 변경"
+                aria-label="해 방향 변경">
+                {level.sunDirection === 'left' ? '←' : level.sunDirection === 'right' ? '→' : level.sunDirection === 'up' ? '↑' : '↓'}
               </button>
             )}
-          </span>
-          <span className="map-bar-item">
-            <button type="button" className="map-switch" role="switch" aria-checked={!!level.soulSwapEnabled} onClick={toggleSoulSwap}
-              title="켜면 플레이할 때 M 키로 영혼을 다음 눈사람에게 옮길 수 있습니다">
-              <i />영혼 이동 (M)
-            </button>
-          </span>
-          <span className="map-missing-list">
-            {(['player', 'goal'] as const).map((id) => missing[id] && (
-              <button key={id} type="button" className={`map-missing ${selectedTool === id ? 'active' : ''}`}
-                onClick={() => { if (selectedTool !== id) selectTool(id); }}>
-                <ToolPicture tool={id} options={paintOptions} size={20} />
-                {selectedTool === id
-                  ? `판을 클릭해 ${id === 'player' ? '플레이어를' : '목적지를'} 놓으세요`
-                  : `${id === 'player' ? '플레이어가' : '목적지가'} 없습니다 · 놓기`}
-              </button>
-            ))}
-          </span>
-        </div>
+          </div>
+          <button className={`shadow-toggle ${level.soulSwapEnabled ? 'on' : 'off'}`}
+            onClick={toggleSoulSwap}
+            title="켜면 시뮬레이터에서 M키로 눈사람 큐를 순회하며 영혼을 옮길 수 있습니다.">
+            영혼 이동(M): {level.soulSwapEnabled ? 'ON' : 'OFF'}
+          </button>
+        </section>
 
-        <div className="editor-grid-area">
-          {conflicts.length > 0 && dismissedConflicts !== conflictSignature && (
-            <div className="editor-rule-warning" role="status">
-              <div className="editor-rule-warning-head">
-                <strong>규칙에 맞지 않는 칸이 있습니다</strong>
-                <span>점선으로 표시한 칸 · 저장은 됩니다</span>
-                <button type="button" aria-label="경고 닫기" title="닫기 (칸 표시는 남습니다)"
-                  onClick={() => setDismissedConflicts(conflictSignature)}>×</button>
+        <section className="editor-section">
+          <h3>지형</h3>
+          <div className="tool-row" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 }}>
+            <button
+              className={`tool-btn terrain-fill-button ${terrainFillMode === 'warm' ? 'active' : ''}`}
+              onClick={() => applyTerrainFill('warm')}
+              aria-pressed={terrainFillMode === 'warm'}
+              title={`단축키: ${hotkeyTitle(TERRAIN_FILL_HOTKEYS.warm)}`}>
+              <span className="tool-emoji">🟧</span>따뜻한 지형
+              <kbd className="tool-hotkey" aria-label="Shift+H 키">{hotkeyLabel(TERRAIN_FILL_HOTKEYS.warm)}</kbd>
+            </button>
+            <button
+              className={`tool-btn terrain-fill-button ${terrainFillMode === 'cool' ? 'active' : ''}`}
+              onClick={() => applyTerrainFill('cool')}
+              aria-pressed={terrainFillMode === 'cool'}
+              title={`단축키: ${hotkeyTitle(TERRAIN_FILL_HOTKEYS.cool)}`}>
+              <span className="tool-emoji">🟦</span>차가운 지형
+              <kbd className="tool-hotkey" aria-label="Shift+C 키">{hotkeyLabel(TERRAIN_FILL_HOTKEYS.cool)}</kbd>
+            </button>
+          </div>
+          <div className="tool-rows" style={{ marginTop: 6 }}>
+            {renderToolRow(['removeGround', 'restoreGround'])}
+          </div>
+        </section>
+
+        <section className="editor-section">
+          <h3>타일</h3>
+          <div className="tool-groups">
+            {tileGroups.map((group) => (
+              <div className="tool-group" key={group.label}>
+                <div className="tool-group-label">{group.label}</div>
+                {renderToolRow(group.tools)}
               </div>
-              <ul>
-                {conflictGroups.map(({ message, cells }) => (
-                  <li key={message}>
-                    {message} — {cells.slice(0, 6).join(', ')}{cells.length > 6 ? ` 외 ${cells.length - 6}칸` : ''}
-                  </li>
-                ))}
-              </ul>
+            ))}
+          </div>
+        </section>
+
+        <section className="editor-section">
+          <h3>오브젝트</h3>
+          <div className="tool-groups">
+            {objectGroups.map((group) => (
+              <div className="tool-group" key={group.label ?? 'snow-tools'}>
+                {group.label && <div className="tool-group-label">{group.label}</div>}
+                {group.kind && renderGroupPicker(group.kind)}
+                {group.subgroups ? (
+                  <div className="tool-subgroups">
+                    {group.subgroups.map((subgroup) => (
+                      <div className="tool-subgroup" key={subgroup.label}>
+                        <div className="tool-group-label">{subgroup.label}</div>
+                        {renderToolRow(subgroup.tools)}
+                      </div>
+                    ))}
+                  </div>
+                ) : renderToolRow(group.tools!, group.columns)}
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className="editor-section">
+          <button className={`tool-btn eraser-btn-full ${selectedTool === 'eraser' ? 'active' : ''}`}
+            onClick={() => selectTool('eraser')}
+            title={`단축키: ${hotkeyTitle(TOOL_HOTKEYS.eraser!)}`}>
+            <span className="tool-emoji">🧹</span>지우개{hotkeyBadge('eraser')}
+          </button>
+        </section>
+
+      </div>
+
+      <div className="editor-grid-area">
+        {conflicts.length > 0 && dismissedConflicts !== conflictSignature && (
+          <div className="editor-rule-warning" role="status">
+            <div className="editor-rule-warning-head">
+              <strong>규칙에 맞지 않는 칸이 있습니다</strong>
+              <span>점선으로 표시한 칸 · 저장은 됩니다</span>
+              <button type="button" aria-label="경고 닫기" title="닫기 (칸 표시는 남습니다)"
+                onClick={() => setDismissedConflicts(conflictSignature)}>×</button>
             </div>
-          )}
-          <Grid level={shownLevel}
-            onCellClick={handleCellClick}
-            onCellPick={pickCell}
-            placementPreview={placementPreview}
-            onHoverCell={handleHoverCell}
-            refusedCell={refusedCell}
-            onCellDrag={handleCellDrag}
-            onBackgroundClick={clearSelection}
-            onEdgeClick={handleEdgeClick}
-            onEdgePaint={paintEdge}
-            onCellErase={eraseCell}
-            onEdgeErase={eraseEdge}
-            onGridMouseLeave={handleGridMouseLeave}
-            edgeMode={EDGE_TOOLS.has(selectedTool)}
-            selectedCells={selection}
-            previewSelectionCells={previewSelection}
-            warningCells={conflictCells}
-            moveGhost={moveGhost} />
-        </div>
-        <EditorStatus ref={statusRef} level={shownLevel} tool={selectedTool} options={paintOptions} selected={selection.size}
-          onHelp={() => setShowHelp(true)} />
+            <ul>
+              {conflictGroups.map(({ message, cells }) => (
+                <li key={message}>
+                  {message} — {cells.slice(0, 6).join(', ')}{cells.length > 6 ? ` 외 ${cells.length - 6}칸` : ''}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <Grid level={level}
+          onCellClick={handleCellClick}
+          onCellDrag={handleCellDrag}
+          onBackgroundClick={clearSelection}
+          onEdgeClick={handleEdgeClick}
+          onEdgePaint={paintEdge}
+          onCellErase={eraseCell}
+          onEdgeErase={eraseEdge}
+          onGridMouseLeave={handleGridMouseLeave}
+          edgeMode={EDGE_TOOLS.includes(selectedTool)}
+          selectedCells={selection}
+          previewSelectionCells={previewSelection}
+          warningCells={conflictCells}
+          moveGhost={moveGhost} />
       </div>
 
       {copyMsg && <div className="toast">클립보드에 복사되었습니다!</div>}
-      {placeMsg && <div className="toast toast-refused" role="status">{placeMsg}</div>}
-      {showHelp && <EditorHelp options={paintOptions} onClose={() => setShowHelp(false)} />}
+      {placeMsg && <div className="toast">{placeMsg}</div>}
 
       {showImportExport && (
         <div className="modal-overlay" onClick={() => setShowImportExport(false)}>

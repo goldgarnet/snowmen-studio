@@ -27,7 +27,7 @@ npm run dev
 ## 엔진 테스트
 
 엔진 시나리오 테스트는 `npm run test:engine`으로 실행합니다. 새 회귀 테스트 작성 방법과 복사 가능한 템플릿은 **[test/README.md](./test/README.md)**를 참고하세요.
-맵 에디터의 칠하기와 이동 연출은 `npm run test:editor`로 검사합니다.
+맵 에디터의 칠하기·아치 놓기와 이동 연출은 `npm run test:editor`로 검사합니다.
 
 ## URL 경로
 - `/` 또는 `/hub` — 맵 허브
