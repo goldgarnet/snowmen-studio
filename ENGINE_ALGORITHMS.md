@@ -802,7 +802,7 @@ B-028(같은 날 앞선 결정)은 다리를 부숨·쪼갬의 받침에서 빼�
 
 ## 20. 버튼 그룹과 색 (2026-12-21 사용자 요청)
 
-모양이 규칙이고 색이 그룹이다. `isYellowButton`·`isYellowWall`은 AND(원형, 모두 눌러야 열림), `isRedButton`·`isRedWall`은 OR(육각형, 하나만 눌러도 열림)이다. 필드 이름은 그룹이 하나씩이던 때의 색을 그대로 쓴다.
+무늬가 규칙이고 색이 그룹이다. `isYellowButton`·`isYellowWall`은 AND(버튼 가운데 세모, 모두 눌러야 열림), `isRedButton`·`isRedWall`은 OR(버튼 가운데 동그라미, 하나만 눌러도 열림)이다. 필드 이름은 그룹이 하나씩이던 때의 색을 그대로 쓴다.
 
 - 그룹 = 규칙 + 색. 타일 필드 `buttonColor`·`wallColor`(0~7)가 색이고, 없으면 그 규칙의 첫 색(AND 노랑 0, OR 빨강 1)이다. 첫 색은 저장하지 않는다(`storedColor()`). 버튼과 벽의 필드가 따로인 이유는 AND 버튼이 OR 벽 칸 안에 있을 수 있기 때문이다.
 - 벽은 **규칙과 색이 모두 같은** 버튼만 본다. 그런 버튼이 없으면 닫혀 있다. 닫힘 판정은 계속 `isClosedWallTile()`·`closedWallJudge()`가 한다.

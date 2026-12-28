@@ -1,8 +1,9 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type TouchEvent as ReactTouchEvent } from 'react';
 import { GameObject, Level, Tile, type TriangleCorner } from '../../types';
 import { closedWallJudge, isButtonPressed } from '../../engine/helpers';
+import { groupProgress, wallKind } from '../../utils/buttonGroups';
 import { TICK_MS } from '../../utils/animation';
-import { footLine } from './board/assets';
+import { footLine, raiseLine } from './board/assets';
 import { BeamLayer } from './board/BeamLayer';
 import { ArchArt } from './board/CellArt';
 import { CellContents } from './board/CellContents';
@@ -13,7 +14,8 @@ import { ParticleField } from './board/particles';
 import { halfWidth } from './board/collisions';
 import { Conductor } from './board/conductor';
 import { motionIdOf, type MotionInfo } from './board/motion';
-import { frameRoom, packSurroundings, rowZ, slabRuns, unpackSurroundings } from './board/terrain';
+import { HIGH, packSurroundings, rowZ, slabRuns } from './board/terrain';
+import { WallShade } from './board/WallShade';
 import { createFxMemory, runGridFx, type FxMemory, type GridFxCue } from './gridFx';
 import './Grid.css';
 
@@ -60,6 +62,8 @@ interface GridCellProps {
   around: number;
   goalActive: boolean;
   wallClosed: boolean;
+  wallTotal: number;
+  wallLit: number;
   soulArmed: boolean;
   thumbnail?: boolean;
   editorInteractive: boolean;
@@ -81,11 +85,13 @@ function shallowEqualRecord(a: object | null, b: object | null): boolean {
 
 function collectMotionPositions(level: Level): Map<string, MotionInfo> {
   const positions = new Map<string, MotionInfo>();
+  const closed = closedWallJudge(level);
   for (let row = 0; row < level.height; row++) {
     for (let col = 0; col < level.width; col++) {
       const object = level.objects[row][col];
       if (object) positions.set(motionIdOf(object, row, col), {
         row, col, type: object.type, size: object.size, foot: footLine(object), half: halfWidth(object),
+        up: closed(level.tiles[row][col]) ? raiseLine(object) : 0,
       });
     }
   }
@@ -102,6 +108,9 @@ function standingOn(level: Level) {
   ))).sort((a, b) => (a.id < b.id ? -1 : 1));
 }
 
+/** How far the front face of the board goes down below its last row, in cells. */
+const SLAB = 0.17;
+
 // Sides that face the outside of the board (or removed ground) get the edge of the slab.
 const OUTER_SIDE = ['o-t', 'o-r', 'o-b', 'o-l'];
 
@@ -109,7 +118,7 @@ const OUTER_SIDE = ['o-t', 'o-r', 'o-b', 'o-l'];
 // references. Compare their primitive fields and retain the existing DOM subtree
 // unless that particular cell actually changed.
 const GridCell = memo(function GridCell({
-  row, col, tile, obj, cellSize, around, goalActive, wallClosed, soulArmed,
+  row, col, tile, obj, cellSize, around, goalActive, wallClosed, wallTotal, wallLit, soulArmed,
   thumbnail, editorInteractive, isWarned,
   onMouseDown, onMouseEnter,
   onTouchStart,
@@ -134,7 +143,7 @@ const GridCell = memo(function GridCell({
       style={{ '--tx': col % 4, '--ty': row % 4 } as CSSProperties}
     >
       <CellContents tile={tile} obj={obj} size={cellSize} row={row} col={col} around={around}
-        goalActive={goalActive} wallClosed={wallClosed} soulArmed={soulArmed} />
+        goalActive={goalActive} wallClosed={wallClosed} wallTotal={wallTotal} wallLit={wallLit} soulArmed={soulArmed} />
       {isWarned && <div className="cell-warning-overlay" />}
     </div>
   );
@@ -145,6 +154,8 @@ const GridCell = memo(function GridCell({
   prev.around === next.around &&
   prev.goalActive === next.goalActive &&
   prev.wallClosed === next.wallClosed &&
+  prev.wallTotal === next.wallTotal &&
+  prev.wallLit === next.wallLit &&
   prev.soulArmed === next.soulArmed &&
   prev.thumbnail === next.thumbnail &&
   prev.editorInteractive === next.editorInteractive &&
@@ -159,34 +170,43 @@ const GridCell = memo(function GridCell({
 // One element per object for as long as the object lives (its motionId is the React key), so
 // a melt carries on while the object changes cells. While it moves, an animation of the whole
 // turn holds its transform (board/conductor.ts); this one is where it rests.
-const BoardObject = memo(function BoardObject({ id, obj, row, col, cellSize, ring, melting, wedge, tunnel, framed, arch }: {
+const BoardObject = memo(function BoardObject({ id, obj, row, col, cellSize, ring, melting, wedge, tunnel, frame }: {
   id: string; obj: GameObject; row: number; col: number; cellSize: number; ring: boolean; melting: boolean;
   /** Corner wall in the same cell: the body stands a little aside, so its number stays readable. */
   wedge?: TriangleCorner;
   /** Behind the front wall of a sideways tunnel. */
   tunnel: boolean;
-  /** Inside a closed color wall. */
-  framed: boolean;
-  /** The sides of that wall with an arch. */
-  arch: number;
+  /** In the cell of a color wall: it goes up with the wall. */
+  frame: 'up' | 'down' | null;
 }) {
   return (
     <div className={`object obj-${obj.type} size-${obj.size} ${melting ? 'melting' : ''}`} data-motion-id={id}
       style={{ '--col': col, '--row': row, transform: `translate(${col * cellSize}px, ${row * cellSize}px)`, zIndex: rowZ(row, 2) } as CSSProperties}>
       <ObjectArt obj={obj} size={cellSize} ring={ring} melting={melting}
-        seat={`${wedge ? `by-wedge-${wedge}` : tunnel ? 'in-tunnel' : ''} ${framed ? 'is-framed' : ''}`} room={frameRoom(arch)} />
+        seat={wedge ? `by-wedge-${wedge}` : tunnel ? 'in-tunnel' : frame ? `rises ${frame === 'up' ? 'is-closed' : ''}` : ''} />
     </div>
   );
 }, (prev, next) => (
   prev.id === next.id && prev.row === next.row && prev.col === next.col && prev.cellSize === next.cellSize &&
-  prev.ring === next.ring && prev.melting === next.melting && prev.wedge === next.wedge && prev.tunnel === next.tunnel && prev.framed === next.framed &&
-  prev.arch === next.arch && shallowEqualRecord(prev.obj, next.obj)
+  prev.ring === next.ring && prev.melting === next.melting && prev.wedge === next.wedge && prev.tunnel === next.tunnel &&
+  prev.frame === next.frame &&
+  shallowEqualRecord(prev.obj, next.obj)
 ));
 
 /** The body melts one size smaller at the end of this turn if it stays (turn.ts processMelting). */
 function losesSize(obj: GameObject, tile: Tile): boolean {
   if (obj.type === 'player') return obj.isMelting;
   return (obj.type === 'snowball' || obj.type === 'snowman') && tile.isWarm && !tile.isShade;
+}
+
+/** Screen dots in one pixel of the page, which is itself zoomed (index.css). */
+function dotsPerPixel(): number {
+  return devicePixelRatio * (parseFloat(getComputedStyle(document.body).zoom) || 1);
+}
+
+/** The length cut down to whole screen dots, and a hair over: the browser drops what is left of a 64th of a dot. */
+function wholeDots(length: number, dots: number): number {
+  return (Math.floor(length * dots) + 0.001) / dots;
 }
 
 /** Outlines a set of cells as one region: only the borders that face outside it are drawn. */
@@ -257,12 +277,12 @@ export default function Grid({
   const conductorRef = useRef<Conductor | null>(null);
   const fxMemoryRef = useRef<FxMemory | null>(null);
   const lastCueSeqRef = useRef(0);
-  const [box, setBox] = useState({ w: 0, h: 0 });
+  const [box, setBox] = useState({ w: 0, h: 0, dots: 1 });
   useEffect(() => {
     if (!wrapperRef.current) return;
     const ro = new ResizeObserver((entries) => {
       const cr = entries[0].contentRect;
-      setBox({ w: cr.width, h: cr.height });
+      setBox({ w: cr.width, h: cr.height, dots: dotsPerPixel() });
     });
     ro.observe(wrapperRef.current);
     return () => ro.disconnect();
@@ -271,13 +291,25 @@ export default function Grid({
   // Cap max cell size so small maps don't dominate the screen, and reserve a comfortable
   // outer margin (~8% of the smaller box dimension). Thumbnail mode fills the frame (no
   // margin but the slab's front edge) and allows very small cells so any map fits its card
-  // faithfully.
+  // faithfully. A cell is a whole number of screen dots wide, so that nothing shines through where two cells meet.
   const cellSize = (level.width > 0 && level.height > 0 && box.w > 0 && box.h > 0)
-    ? Math.max(thumbnail ? 3 : 16, Math.min(thumbnail ? 300 : 84, Math.floor(Math.min(
+    ? Math.max(thumbnail ? 3 : 16, wholeDots(Math.min(
+        thumbnail ? 300 : 84,
         (box.w * (thumbnail ? 1 : 0.92)) / level.width,
-        (box.h * (thumbnail ? 1 : 0.92)) / (level.height + (thumbnail ? 0.3 : 0))
-      ))))
+        (box.h * (thumbnail ? 1 : 0.92)) / (level.height + (thumbnail ? SLAB + HIGH / 40 : 0))
+      ), box.dots))
     : (thumbnail ? 10 : 40);
+
+  // For the same reason the board starts on a whole dot; its frame is centered and may lie between two.
+  useLayoutEffect(() => {
+    const stack = stackRef.current;
+    if (!stack || thumbnail) return;
+    stack.style.left = stack.style.top = '';
+    const { left, top } = stack.getBoundingClientRect();
+    const aside = (at: number) => `${(Math.round(at * devicePixelRatio) - at * devicePixelRatio) / box.dots}px`;
+    stack.style.left = aside(left);
+    stack.style.top = aside(top);
+  }, [box, cellSize, level.width, level.height, thumbnail]);
 
   const handleMouseDown = useCallback((row: number, col: number, button: number, toggleSelection: boolean) => {
     if (button === 2) {
@@ -366,7 +398,7 @@ export default function Grid({
       fxGroundRef.current.replaceChildren();
       particlesRef.current?.clear();
       const soul = [...positions].find(([, info]) => info.type === 'player');
-      memory.soulAt = soul ? { id: soul[0], row: soul[1].row, col: soul[1].col } : null;
+      memory.soulAt = soul ? { id: soul[0], row: soul[1].row, col: soul[1].col, up: soul[1].up } : null;
     } else if (shown.cellSize !== cellSize) {
       memory.endFlight?.();
     }
@@ -405,6 +437,8 @@ export default function Grid({
 
   const gridW = cellSize * level.width;
   const gridH = cellSize * level.height;
+  // How far the walls stand up: whole dots too, so that every wall ends sharply on the one behind it.
+  const lift = (Math.max(1, Math.round((cellSize * HIGH * box.dots) / 40)) + 0.001) / box.dots;
 
   // The arches on the board. With any tool a right click on one erases it: a strip on its line takes the click, trimmed
   // at both ends so it stays out of the corners. On small cells it shrinks with them, so the cells can still be hit.
@@ -433,6 +467,7 @@ export default function Grid({
   // AND walls are solid (visible/blocking) unless all buttons of their color are pressed;
   // OR walls unless at least one is.
   const wallClosed = closedWallJudge(level);
+  const progress = groupProgress(level, isButtonPressed);
   const armedAt = level.soulSwapArmedAt;
   const selected = previewSelectionCells ?? selectedCells;
   const moveTargets = moveGhost && new Set(moveGhost.sourceCells.map(({ row, col }) => (
@@ -450,7 +485,7 @@ export default function Grid({
       if (event.button === 0 && event.target === event.currentTarget) onBackgroundClick?.();
     }}>
       <div ref={stackRef} className={stackClasses.join(' ')}
-        style={{ width: gridW, height: gridH, '--cs': `${cellSize}px` } as CSSProperties}
+        style={{ width: gridW, height: gridH, '--cs': `${cellSize}px`, '--lift': `${lift}px` } as CSSProperties}
         onTouchMove={handleTouchMove}
         onMouseLeave={(event) => {
           handleMouseUp();
@@ -482,6 +517,8 @@ export default function Grid({
               around={surroundings[row][col]}
               goalActive={goalActive}
               wallClosed={wallClosed(tile)}
+              wallTotal={progress(tile).total}
+              wallLit={progress(tile).pressed}
               soulArmed={!!armedAt && armedAt.row === row && armedAt.col === col}
               thumbnail={thumbnail}
               editorInteractive={!!onCellClick}
@@ -495,20 +532,20 @@ export default function Grid({
 
         {slabs.map(({ row, from, to, left, right }) => (
           <div key={`${row}-${from}`} className="slab" style={{
-            left: from * cellSize, width: (to - from + 1) * cellSize, top: (row + 0.5) * cellSize, height: cellSize * 0.67,
+            left: from * cellSize, width: (to - from + 1) * cellSize, top: (row + 0.5) * cellSize, height: cellSize * (0.5 + SLAB),
             borderRadius: `0 0 ${right ? cellSize * 0.16 : 2}px ${left ? cellSize * 0.16 : 2}px`,
           }} />
         ))}
+        {cellSize >= 16 && <WallShade level={level} packed={surroundings} closed={wallClosed} size={cellSize} />}
         <div ref={fxGroundRef} className="grid-fx-ground" aria-hidden="true" />
 
         <div ref={objectsRef} className="object-layer">
           {standing.map(({ id, obj, row, col }) => {
             const tile = level.tiles[row][col];
-            const framed = wallClosed(tile);
             return (
               <BoardObject key={id} id={id} obj={obj} row={row} col={col} cellSize={cellSize}
                 ring={!!highlightPlayer && obj.type === 'player'} melting={!thumbnail && losesSize(obj, tile)} wedge={tile.triangle}
-                tunnel={tile.isColumnArch} framed={framed} arch={framed ? unpackSurroundings(surroundings[row][col]).arch : 0} />
+                tunnel={tile.isColumnArch} frame={wallKind(tile) && (wallClosed(tile) ? 'up' : 'down')} />
             );
           })}
         </div>

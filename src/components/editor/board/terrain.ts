@@ -1,4 +1,3 @@
-import type { CSSProperties } from 'react';
 import type { Level } from '../../../types';
 
 // 이웃 칸을 보고 땅·벽·구멍의 가장자리를 고른다(오토타일). 한 칸의 이웃 정보를 정수 하나로 묶어
@@ -17,11 +16,21 @@ const SIDES = [
   { bit: L, dr: 0, dc: -1 },
 ] as const;
 
+/**
+ * How far every wall stands up, in 40ths of a cell. Its foot is on the lower border of its cell, and its top is the whole square
+ * of the cell, that much further up. So its top exactly hides the front of a wall behind it: there is no step, whatever is stacked.
+ * It is this little because the top also hides the end of the cell behind it, and every cell must look the same size; that a
+ * wall is high is told by its shade (WallShade.tsx).
+ */
+export const HIGH = 3;
+/** How wide the stone around the opening of a color wall is, in 40ths of a cell (hollow_mask.webp). */
+export const RIM = 6.7;
+/** How far a wall stays away from an arch on its side, in % of a cell. */
+export const ROOM = 6.5;
+
 export interface Surroundings {
   /** The neighbor is outside the board or removed ground. */
   out: number;
-  /** The neighbor is a stone wall. */
-  wall: number;
   /** The neighbor is not warm ground (walls and the outside never count as an edge). */
   warmEdge: number;
   /** The neighbor is not a hole. */
@@ -50,10 +59,9 @@ export function packSurroundings(level: Level): number[][] {
         const isLand = land(r, c);
         const isWall = isLand && wallAt(r, c);
         if (!isLand) bits |= bit;
-        if (isWall) bits |= bit << 4;
-        if (isLand && !isWall && !level.tiles[r][c].isWarm) bits |= bit << 8;
-        if (!isLand || !level.tiles[r][c].isHole) bits |= bit << 12;
-        if (isLand && land(row, col) && archAt(row, col, bit)) bits |= bit << 17;
+        if (isLand && !isWall && !level.tiles[r][c].isWarm) bits |= bit << 4;
+        if (!isLand || !level.tiles[r][c].isHole) bits |= bit << 8;
+        if (isLand && land(row, col) && archAt(row, col, bit)) bits |= bit << 13;
       }
       if (wallAt(row, col)) {
         let warm = 0;
@@ -63,7 +71,7 @@ export function packSurroundings(level: Level): number[][] {
             warm += level.tiles[row + dr][col + dc].isWarm ? 1 : -1;
           }
         }
-        if (warm > 0) bits |= 1 << 16;
+        if (warm > 0) bits |= 1 << 12;
       }
       line.push(bits);
     }
@@ -102,12 +110,16 @@ export function slabRuns(packed: number[][], level: Level): SlabRun[] {
 export function unpackSurroundings(bits: number): Surroundings {
   return {
     out: bits & 15,
-    wall: (bits >> 4) & 15,
-    warmEdge: (bits >> 8) & 15,
-    holeEdge: (bits >> 12) & 15,
-    underWarm: ((bits >> 16) & 1) === 1,
-    arch: (bits >> 17) & 15,
+    warmEdge: (bits >> 4) & 15,
+    holeEdge: (bits >> 8) & 15,
+    underWarm: ((bits >> 12) & 1) === 1,
+    arch: (bits >> 13) & 15,
   };
+}
+
+/** Class names for a set of sides: Grid.css draws an edge there. */
+export function sideNames(mask: number, prefix = ''): string {
+  return ['t', 'r', 'b', 'l'].filter((_, side) => mask & (1 << side)).map((name) => prefix + name).join(' ');
 }
 
 /** `border-radius` that rounds the corners whose two sides are both in `mask`. */
@@ -128,11 +140,4 @@ export function cornerRadius(mask: number, radius: number, otherMask = 0, otherR
  */
 export function rowZ(row: number, level: number): number {
   return (row + 1) * 10 + level;
-}
-
-/** How the opening of a colour wall moves when the wall makes room for the arches around it (Grid.css .in-frame, .is-framed). */
-export function frameRoom(arch: number): CSSProperties | undefined {
-  if (!(arch & (T | L | R))) return undefined;
-  const shift = (arch & L ? 3.25 : 0) - (arch & R ? 3.25 : 0);
-  return { '--shift': `${shift}%`, '--drop': arch & T ? '7%' : '0%', '--fit': arch & T ? 0.9 : 1 } as CSSProperties;
 }

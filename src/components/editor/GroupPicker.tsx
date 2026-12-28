@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { GROUP_COLOR_COUNT, GROUP_COLOR_NAMES, type GroupColors, type GroupKind } from '../../utils/buttonGroups';
-import { GROUP_PALETTES } from './groupPalette';
+import { ButtonIcon } from './GroupIcon';
+import { LAMPS } from './board/lamps';
 
 interface GroupPickerProps {
   kind: GroupKind;
@@ -19,8 +20,9 @@ export default function GroupPicker({ kind, groups, active, count, onSelect, onA
   const taken = [...groups.and, ...groups.or];
   const full = taken.length >= GROUP_COLOR_COUNT;
   const rule = kind === 'and' ? 'AND' : 'OR';
-  const icon = (color: number, shape: string) => (
-    <span className={`group-icon ${shape}`} style={{ background: GROUP_PALETTES[color].wall.fill }} aria-hidden="true" />
+  const icon = (color: number, shape: GroupKind | 'swatch') => (shape === 'swatch'
+    ? <span className="group-icon swatch" style={{ background: LAMPS.groups[color].face }} aria-hidden="true" />
+    : <ButtonIcon kind={shape} color={color} size={19} />
   );
   return (
     <div className="group-picker">

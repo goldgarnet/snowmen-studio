@@ -1,8 +1,8 @@
 import type { Level } from '../../types';
 import { isLevelCleared, type TurnFramePhase } from '../../engine/turn';
 import { closedWallJudge, getNextPos, isButtonPressed } from '../../engine/helpers';
-import { buttonColor, buttonKind } from '../../utils/buttonGroups';
-import { ART, PLAYER_TALL, bodyScale, bodyWidth, puddleSize } from './board/assets';
+import { buttonColor, buttonKind, wallKind } from '../../utils/buttonGroups';
+import { ART, PLAYER_TALL, bodyScale, bodyWidth, flakePlace, flakeSrc, puddleSize } from './board/assets';
 import { laserBeams } from './board/beams';
 import type { Conductor } from './board/conductor';
 import { DIRECTIONS, cellOf, part, play, rand, type MotionInfo } from './board/motion';
@@ -10,7 +10,7 @@ import type { ParticleField } from './board/particles';
 import type { TurnPlan } from './board/score';
 import { Spray, ring } from './board/spray';
 import { GROWTH } from './board/track';
-import { GROUP_PALETTES } from './groupPalette';
+import { LAMPS } from './board/lamps';
 
 // 판에서 일어난 "사건"(녹기 · 자라기 · 사라짐 · 눈사람 만들기 · 영혼 이동 · 땅과 버튼 …) 연출
 // (2026-11-30, 2026-12-23 새 그림에 맞춰 다시 씀, 2026-12-24 움직임과 충돌은 board/conductor.ts 로 옮김).
@@ -39,19 +39,10 @@ export function makeFxCue(phase: TurnFramePhase | null, plan?: TurnPlan): GridFx
   return { seq: cueSeq, phase, plan };
 }
 
-function findPlayerCell(level: Level): { row: number; col: number } | null {
-  for (let row = 0; row < level.height; row++) {
-    for (let col = 0; col < level.width; col++) {
-      if (level.objects[row][col]?.type === 'player') return { row, col };
-    }
-  }
-  return null;
-}
-
 /** 프레임 사이에 이어지는 것들 — Grid 가 하나 만들어 계속 넘긴다. */
 export interface FxMemory {
   /** 영혼이 마지막으로 있던 칸(몸이 죽은 뒤 옮겨 갈 때의 출발점). */
-  soulAt: { row: number; col: number; id: string } | null;
+  soulAt: { row: number; col: number; up: number; id: string } | null;
   /** 날고 있는 영혼을 바로 끝낸다. */
   endFlight: (() => void) | null;
 }
@@ -127,7 +118,7 @@ export function runGridFx(ctx: FxContext): void {
   const { elements, layer, ground, particles, conductor, level, oldLevel, cellSize: cs, phase, previous, next, memory } = ctx;
   const d = Math.max(60, ctx.tickMs);
   const spray = new Spray(particles, cs, d);
-  const mid = (at: { row: number; col: number }) => ({ x: (at.col + 0.5) * cs, y: (at.row + 0.5) * cs });
+  const mid = (at: MotionInfo) => ({ x: (at.col + 0.5) * cs, y: (at.row + 0.5 - at.up) * cs });
   /** 부딪혀 멈춘 턴에 녹으면, 부딪히는 것이 끝난 다음에 녹는다. */
   const restsIn = (id: string) => Math.min(d * 2.4, conductor.left(id));
 
@@ -154,7 +145,7 @@ export function runGridFx(ctx: FxContext): void {
       flySoul(ctx, spray, soulWas, to, elements.get(id), sleeping ? makeGhost(ctx, sleeping[0]) : null, d);
     }
   }
-  if (soulNow) memory.soulAt = { row: soulNow[1].row, col: soulNow[1].col, id: soulNow[0] };
+  if (soulNow) memory.soulAt = { row: soulNow[1].row, col: soulNow[1].col, up: soulNow[1].up, id: soulNow[0] };
 
   // ── 2. 크기 변화(녹기·눈꽃 먹기)와 눈덩이 → 눈사람: 같은 몸이 커지거나 줄거나 바뀐다.
   for (const [id, info] of next) {
@@ -303,12 +294,12 @@ export function runGridFx(ctx: FxContext): void {
   }
 
   // ── 5. 땅에서 일어난 일: 식음 · 새 눈꽃 · 균열 · 무너짐 · 버튼 · 목적지.
-  if (oldLevel.width === level.width && oldLevel.height === level.height) groundEvents(ctx, spray, d, late);
-
-  if (phase === 'turn-end') {
-    const player = isLevelCleared(level) ? findPlayerCell(level) : null;
-    if (player) celebrate(ctx, spray, player, d);
+  if (oldLevel.width === level.width && oldLevel.height === level.height) {
+    groundEvents(ctx, spray, d, late);
+    wallEvents(ctx, spray);
   }
+
+  if (phase === 'turn-end' && soulNow && isLevelCleared(level)) celebrate(ctx, spray, soulNow[1], d);
 }
 
 /** 눈꽃이 몸에 들어갈 때까지(틱). */
@@ -332,10 +323,11 @@ function eat(ctx: FxContext, spray: Spray, id: string, info: MotionInfo, size: n
   while (wait < d * 3 && Math.hypot(mouth(wait).x - cell.x, mouth(wait).y + up - cell.y) > 0.56) wait += d / 16;
 
   const tile = level.tiles[info.row][info.col];
-  const onPlate = !!(tile.isKeyTile || buttonKind(tile) || tile.isSoulSwap || tile.isGoal);
+  const place = flakePlace(tile);
   const flake = document.createElement('div');
   flake.className = 'fx-flake';
-  flake.innerHTML = `<div class="art-flake ${onPlate ? 'on-plate' : ''}"><img src="${onPlate ? ART.flakeRing : ART.flake}" alt=""></div>`;
+  const lies = `<div class="art-flake on-${place}"><img src="${flakeSrc(place)}" alt=""></div>`;
+  flake.innerHTML = wallKind(tile) ? `<div class="frame-things">${lies}</div>` : lies;
   layer.appendChild(flake);
   const steps = 10;
   play(flake, Array.from({ length: steps + 1 }, (_, k) => {
@@ -418,7 +410,7 @@ function pool(ground: HTMLElement, at: MotionInfo, size: number, cs: number, ms:
   water.style.width = `${w}px`;
   water.style.height = `${h}px`;
   water.style.left = `${(at.col + 0.5) * cs - w / 2}px`;
-  water.style.top = `${(at.row + 1 - at.foot) * cs - h * 0.52}px`;
+  water.style.top = `${(at.row + 1 - at.foot - at.up) * cs - h * 0.52}px`;
   ground.appendChild(water);
   hideUntil(water, wait);
   play(water, [
@@ -432,7 +424,7 @@ function pool(ground: HTMLElement, at: MotionInfo, size: number, cs: number, ms:
 /** 튀는 물방울과 피어오르는 김. */
 function runOff(spray: Spray, at: MotionInfo, cs: number, amount: number, wait: number): void {
   const x = (at.col + 0.5) * cs;
-  const y = (at.row + 0.5) * cs;
+  const y = (at.row + 0.5 - at.up) * cs;
   spray.burst('drop', x, y, Math.round(11 * amount), { speed: 0.72, up: 1.25, size: 1.5, last: 1.5, delay: wait });
   spray.steam(x, y - cs * 0.2, Math.round(8 * amount), wait);
 }
@@ -451,14 +443,14 @@ function build(body: HTMLElement | null, spray: Spray, ground: HTMLElement, at: 
 
 /** 겨울 요정이 옛 몸(또는 죽은 자리)에서 떠올라 새 몸으로 들어간다. 도착할 때까지 새 몸은 자고 있다. */
 function flySoul(
-  ctx: FxContext, spray: Spray, from: { row: number; col: number }, to: { row: number; col: number },
+  ctx: FxContext, spray: Spray, from: { row: number; col: number; up: number }, to: { row: number; col: number; up: number },
   target: HTMLElement | undefined, sleeping: HTMLElement | null, d: number,
 ): void {
   const { layer, ground, cellSize: cs, particles, memory } = ctx;
   const distance = Math.hypot(to.row - from.row, to.col - from.col);
   const ms = Math.min(760, d * (2.4 + Math.min(4, distance) * 0.45));
-  const a = { x: (from.col + 0.5) * cs, y: (from.row + 0.42) * cs };
-  const b = { x: (to.col + 0.5) * cs, y: (to.row + 0.42) * cs };
+  const a = { x: (from.col + 0.5) * cs, y: (from.row + 0.42 - from.up) * cs };
+  const b = { x: (to.col + 0.5) * cs, y: (to.row + 0.42 - to.up) * cs };
   const lift = cs * (0.85 + distance * 0.12);
   const control = { x: (a.x + b.x) / 2, y: Math.min(a.y, b.y) - lift };
   const width = cs * 0.62;
@@ -560,8 +552,8 @@ function groundEvents(ctx: FxContext, spray: Spray, d: number, late: ReadonlyMap
       if (is.isKeyTile || button) {
         const pressed = isButtonPressed(level, row, col);
         if (pressed !== isButtonPressed(oldLevel, row, col)) {
-          const color = button ? GROUP_PALETTES[buttonColor(is, button)].wall.fill : '#3fd07c';
-          if (pressed) ring(ground, x, y, cs * 1.5, color, d * 3, false);
+          const { glow } = button ? LAMPS.groups[buttonColor(is, button)] : LAMPS.goal;
+          if (pressed) ring(ground, x, y, cs * 1.5, glow, d * 3, false);
         }
       }
 
@@ -574,6 +566,20 @@ function groundEvents(ctx: FxContext, spray: Spray, d: number, late: ReadonlyMap
       }
     }
   }
+}
+
+/** 벽이 홈에 내려앉는 데 걸리는 시간(ms) — Grid.css .rises. */
+const WALL_DOWN = 260;
+
+/** 색 벽이 솟거나 내려앉는 칸마다 네 변에서 눈가루가 인다. 벽 자체는 CSS 가 움직인다. */
+function wallEvents({ level, oldLevel, cellSize: cs }: FxContext, spray: Spray): void {
+  const isUp = closedWallJudge(level);
+  const wasUp = closedWallJudge(oldLevel);
+  level.tiles.forEach((line, row) => line.forEach((tile, col) => {
+    if (!wallKind(tile)) return;
+    const up = isUp(tile);
+    if (up !== wasUp(oldLevel.tiles[row][col])) spray.heave((col + 0.5) * cs, (row + 0.5) * cs, up, up ? 0 : WALL_DOWN * 0.8);
+  }));
 }
 
 // 따뜻한 땅이 식는다: 옛 땅을 덮어 두고, 그 위로 언 땅이 가운데서 퍼진다.
@@ -601,10 +607,10 @@ function cooling(ground: HTMLElement, row: number, col: number, cs: number, ms: 
   };
 }
 
-function celebrate(ctx: FxContext, spray: Spray, at: { row: number; col: number }, d: number): void {
+function celebrate(ctx: FxContext, spray: Spray, at: MotionInfo, d: number): void {
   const { layer, ground, elements, level, cellSize: cs, particles } = ctx;
   const x = (at.col + 0.5) * cs;
-  const y = (at.row + 0.5) * cs;
+  const y = (at.row + 0.5 - at.up) * cs;
   const id = level.objects[at.row][at.col]?.motionId;
   const element = id ? elements.get(id) : null;
   const beat = Math.max(d * 2.2, 280);

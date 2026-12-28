@@ -8,6 +8,7 @@ import {
   type GroupColors, type GroupKind,
 } from '../../utils/buttonGroups';
 import { paintCell, type EditorTool } from '../../utils/editorPaint';
+import { ButtonIcon, WallIcon } from './GroupIcon';
 import GroupPicker from './GroupPicker';
 import { GROUP_PALETTES } from './groupPalette';
 import { isPlayerInLaserBeam } from '../../engine/turn';
@@ -89,17 +90,6 @@ function hotkeyLabel(hotkey: Hotkey) {
 function hotkeyTitle(hotkey: Hotkey) {
   const prefix = hotkey.ctrlKey ? 'Ctrl+' : hotkey.altKey ? 'Option+' : hotkey.shiftKey ? 'Shift+' : '';
   return `${prefix}${hotkey.label}`;
-}
-
-/** The green button without its cell. */
-function GreenButtonIcon({ size }: { size: number }) {
-  return (
-    <svg width={size} height={size} viewBox="7 7 26 26" aria-hidden="true">
-      <rect x="8.5" y="8.5" width="23" height="23" rx="3.5" fill="#3fbf6a" stroke="#268a48" strokeWidth="1.8" opacity="0.95" />
-      <polygon points="20.0,10.1 23.9,15.3 30.1,17.4 26.4,22.8 26.2,29.3 20.0,27.4 13.8,29.3 13.6,22.8 9.9,17.4 16.1,15.3"
-        fill="#eafff0" stroke="#eafff0" strokeWidth="1" strokeLinejoin="round" />
-    </svg>
-  );
 }
 
 const TRI_LABEL: Record<TriangleCorner, string> = { tl: '◤', tr: '◥', bl: '◣', br: '◢' };
@@ -992,13 +982,12 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
 
   // The button and AND/OR wall tools show the shape and color they will paint.
   const paintedToolIcon = (id: EditorTool) => {
-    if (id === 'keyTile') return <GreenButtonIcon size={19} />;
+    if (id === 'keyTile') return <ButtonIcon kind="goal" />;
     const kind: GroupKind | null = id === 'yellowWall' || id === 'yellowButton' ? 'and'
       : id === 'redWall' || id === 'redButton' ? 'or' : null;
     if (!kind) return null;
-    const part = id === 'yellowWall' || id === 'redWall' ? 'wall' : kind;
-    return <span className={`group-icon ${part}`} aria-hidden="true"
-      style={{ background: GROUP_PALETTES[activeColor(kind)].wall.fill }} />;
+    const color = activeColor(kind);
+    return id === 'yellowWall' || id === 'redWall' ? <WallIcon color={color} /> : <ButtonIcon kind={kind} color={color} />;
   };
 
   const hotkeyBadge = (id: EditorTool) => {

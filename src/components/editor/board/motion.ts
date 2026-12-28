@@ -27,6 +27,8 @@ export interface MotionInfo {
   size: number;
   /** 발밑이 칸 아래 변에서 얼마나 위인가(칸 비율). */
   foot: number;
+  /** 솟은 색 벽 안에 있으면 그만큼 높이 선다(칸 비율, assets.ts raiseLine). */
+  up: number;
   /** 폭의 절반(칸 비율) — 여기까지 다가오면 닿는다. */
   half: number;
 }

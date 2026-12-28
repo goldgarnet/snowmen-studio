@@ -85,6 +85,26 @@ export class Spray {
     }
   }
 
+  /** 색 벽(가운데 `x`, `y`)의 네 변에서 이는 눈가루: 땅에서 솟으면(`up`) 얹혔던 눈이 튀고, 홈에 내려앉으면 낮게 퍼진다. */
+  heave(x: number, y: number, up: boolean, delay = 0): void {
+    const { cs, pace } = this;
+    for (let i = 0; i < 14; i++) {
+      const [side, along] = [i % 4, rand(-0.46, 0.46)];
+      const [dx, dy] = [[0, -1], [1, 0], [0, 1], [-1, 0]][side];
+      const at = { x: x + (dx * 0.47 + (dx ? 0 : along)) * cs, y: y + (dy * 0.47 + (dy ? 0 : along)) * cs };
+      const out = up ? rand(0.15, 0.4) : rand(0.3, 0.7);
+      this.p?.emit({
+        kind: 'puff', ...at, vx: (dx * out + rand(-0.1, 0.1)) * cs, vy: (dy * out * 0.7 - (up ? rand(0.25, 0.6) : rand(0.02, 0.15))) * cs,
+        size: rand(0.09, 0.19) * cs, grow: 1.8, drag: 0.05, life: rand(260, 420) * pace, delay: delay + rand(0, 50), alpha: rand(0.5, 0.85),
+      });
+      if (!up || i % 2) continue;
+      this.p?.emit({
+        kind: 'chunk', ...at, vx: (dx * rand(0.3, 0.8) + rand(-0.2, 0.2)) * cs, vy: -rand(1, 1.9) * cs, gravity: 8 * cs, drag: 0.4,
+        size: rand(0.05, 0.1) * cs, grow: 0.7, rotation: rand(0, 6), spin: rand(-8, 8), life: rand(320, 500) * pace, delay: delay + rand(0, 50),
+      });
+    }
+  }
+
   /** 튀어 올랐다 떨어지는 조각. `dir` 이 있으면 그쪽으로 몰린다. */
   burst(kind: 'chunk' | 'shard' | 'drop', x: number, y: number, count: number, options: {
     speed?: number; size?: number; dir?: { dr: number; dc: number }; up?: number; delay?: number; last?: number;

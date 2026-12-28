@@ -1,8 +1,8 @@
 import type { Level, Tile } from '../types';
 
 // Button groups (2026-12-21 user request). A group is a rule plus a color:
-//   and = the isYellowButton / isYellowWall cells: ALL its buttons open its walls (round)
-//   or  = the isRedButton / isRedWall cells:       ANY of its buttons opens its walls (hexagon)
+//   and = the isYellowButton / isYellowWall cells: ALL its buttons open its walls (a triangle)
+//   or  = the isRedButton / isRedWall cells:       ANY of its buttons opens its walls (a dot)
 // The field names keep the color each rule had when it had only one group. A tile without
 // a color belongs to that first group, so older maps read — and encode — exactly as before.
 export type GroupKind = 'and' | 'or';
@@ -43,6 +43,23 @@ export function countGroup(level: Level, kind: GroupKind, color: number): { butt
     }
   }
   return { buttons, walls };
+}
+
+/** For a wall tile: how many buttons its group has, and how many of them are pressed. */
+export function groupProgress(level: Level, isPressed: (level: Level, row: number, col: number) => boolean): (tile: Tile) => { total: number; pressed: number } {
+  const count: Record<GroupKind, { total: number; pressed: number }[]> = { and: [], or: [] };
+  level.tiles.forEach((line, row) => line.forEach((tile, col) => {
+    const kind = tile.isVoid ? null : buttonKind(tile);
+    if (!kind) return;
+    const group = (count[kind][buttonColor(tile, kind)] ??= { total: 0, pressed: 0 });
+    group.total += 1;
+    if (isPressed(level, row, col)) group.pressed += 1;
+  }));
+  const none = { total: 0, pressed: 0 };
+  return (tile) => {
+    const kind = wallKind(tile);
+    return (kind && count[kind][wallColor(tile, kind)]) || none;
+  };
 }
 
 /**

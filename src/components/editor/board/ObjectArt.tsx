@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import type { GameObject, TriangleCorner } from '../../../types';
 import {
-  ART, ASPECT, CRATE_WIDTH, EMPTY_TALL, PLAYER_TALL, ballWidth, bodyWidth, footLine, laserTall, puddleSize, treeTall,
+  ART, ASPECT, CRATE_WIDTH, EMPTY_TALL, PLAYER_TALL, ballWidth, bodyWidth, footLine, laserTall, puddleSize, raiseLine, treeTall,
 } from './assets';
 import { SkinnedBody } from './SkinnedBody';
 
@@ -47,14 +47,12 @@ const CRATE_WEDGE: Record<TriangleCorner, { wood: string; mirror: string; planks
   br: { wood: '37,37 37,3 3,37', mirror: 'M37 3L3 37', planks: 'M37 26H14M37 15H25' },
 };
 
-export function ObjectArt({ seat = '', room, ...art }: ArtProps & {
+export function ObjectArt({ seat = '', ...art }: ArtProps & {
   /** Extra classes for a body that makes room for something in its cell (Grid.css .obj-seat). */
   seat?: string;
-  /** In a colour wall that makes room for arches (frameRoom). */
-  room?: CSSProperties;
 }) {
   return (
-    <div className={`obj-seat ${seat}`} style={{ '--foot': footLine(art.obj), ...room } as CSSProperties}>
+    <div className={`obj-seat ${seat}`} style={{ '--foot': footLine(art.obj), '--raise': raiseLine(art.obj) } as CSSProperties}>
       <Standing {...art} />
     </div>
   );
@@ -81,7 +79,7 @@ function Standing({ obj, size, ring = false, melting = obj.isMelting }: ArtProps
         {melting && <Puddle size={obj.size} foot={footLine(obj)} />}
         {ring && <span className="obj-ring" />}
         <div className="obj-lift"><div className="obj-body">
-          <SkinnedBody skin={obj.skin} size={obj.size} isPlayer={obj.type === 'player'} px={px(0.95)} />
+          <SkinnedBody skin={obj.skin} size={obj.size} isPlayer={obj.type === 'player'} px={px(0.873)} />
           {melting && <Drips />}
         </div></div>
       </>

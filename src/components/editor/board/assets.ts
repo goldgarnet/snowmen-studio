@@ -1,7 +1,9 @@
 // Board art (2026-12-23 redesign): sprites drawn once per object, shared by the play board,
 // the editor palette and the hub thumbnails. Textures (floors, stone, snowball skin) are
 // referenced from Grid.css.
-import type { Direction, GameObject } from '../../../types';
+import type { Direction, GameObject, Tile } from '../../../types';
+import { buttonKind } from '../../../utils/buttonGroups';
+import { HIGH, RIM } from './terrain';
 import crack from '../../../assets/board/crack.webp';
 import crackArmed from '../../../assets/board/crack_armed.webp';
 import crackWarm from '../../../assets/board/crack_warm.webp';
@@ -18,23 +20,6 @@ import hit from '../../../assets/board/hit.svg';
 import laser from '../../../assets/board/laser.webp';
 import laserDown from '../../../assets/board/laser_down.webp';
 import laserUp from '../../../assets/board/laser_up.webp';
-import plateGoal from '../../../assets/board/plate_goal.webp';
-import hex0 from '../../../assets/board/plate_hex_0.webp';
-import hex1 from '../../../assets/board/plate_hex_1.webp';
-import hex2 from '../../../assets/board/plate_hex_2.webp';
-import hex3 from '../../../assets/board/plate_hex_3.webp';
-import hex4 from '../../../assets/board/plate_hex_4.webp';
-import hex5 from '../../../assets/board/plate_hex_5.webp';
-import hex6 from '../../../assets/board/plate_hex_6.webp';
-import hex7 from '../../../assets/board/plate_hex_7.webp';
-import round0 from '../../../assets/board/plate_round_0.webp';
-import round1 from '../../../assets/board/plate_round_1.webp';
-import round2 from '../../../assets/board/plate_round_2.webp';
-import round3 from '../../../assets/board/plate_round_3.webp';
-import round4 from '../../../assets/board/plate_round_4.webp';
-import round5 from '../../../assets/board/plate_round_5.webp';
-import round6 from '../../../assets/board/plate_round_6.webp';
-import round7 from '../../../assets/board/plate_round_7.webp';
 import player from '../../../assets/board/player.webp';
 import puddle from '../../../assets/board/puddle.svg';
 import soul from '../../../assets/board/soul.webp';
@@ -43,14 +28,19 @@ import tree from '../../../assets/board/tree.webp';
 
 export const ART = {
   crack, crackArmed, crackWarm, crate, drop, empty, fairy, flake, flakeMark, flakeRing, goal, goalLocked, hit,
-  laser, laserDown, laserUp, plateGoal, player, puddle, soul, splat, tree,
+  laser, laserDown, laserUp, player, puddle, soul, splat, tree,
 } as const;
 
-/** AND (round) and OR (hexagon) plates, by the group color index in utils/buttonGroups.ts. */
-export const PLATES: Record<'and' | 'or', readonly string[]> = {
-  and: [round0, round1, round2, round3, round4, round5, round6, round7],
-  or: [hex0, hex1, hex2, hex3, hex4, hex5, hex6, hex7],
-};
+/** What a snowflake lies on. */
+export type FlakePlace = 'ground' | 'button' | 'plate';
+export const flakePlace = (tile: Tile): FlakePlace => (
+  tile.isKeyTile || buttonKind(tile) ? 'button' : tile.isSoulSwap || tile.isGoal ? 'plate' : 'ground'
+);
+/**
+ * On the goal or the soul plate only the arms are drawn: they reach past it and leave its middle free. On a button it is
+ * the other way round: the border of a button tells its mass, so the whole flake lies in the middle (Grid.css .on-button).
+ */
+export const flakeSrc = (on: FlakePlace): string => (on === 'plate' ? ART.flakeRing : ART.flake);
 
 // 그림마다 폭/높이 비율(자른 원본 그대로). 화면 크기는 칸 비율로 정한다(bodySize).
 export const ASPECT = {
@@ -65,17 +55,17 @@ export const ASPECT = {
 
 /** Width of a snowman's lower ball, in cells, by size — the same for a body with or without a soul. */
 export function bodyWidth(size: number): number {
-  return size <= 1 ? 0.46 : size === 2 ? 0.6 : 0.74;
+  return size <= 1 ? 0.43 : size === 2 ? 0.55 : 0.68;
 }
 
 /** Diameter of a snowball, in cells. */
 export function ballWidth(size: number): number {
-  return size <= 1 ? 0.46 : 0.7;
+  return size <= 1 ? 0.43 : 0.64;
 }
 
-export const CRATE_WIDTH = 0.82;
-export const treeTall = (height: number) => (height <= 1 ? 0.92 : height === 2 ? 1.06 : 1.18);
-export const laserTall = (dir: Direction) => (dir === 'left' || dir === 'right' ? 0.8 : 0.84);
+export const CRATE_WIDTH = 0.7;
+export const treeTall = (height: number) => (height <= 1 ? 0.84 : height === 2 ? 0.96 : 1.08);
+export const laserTall = (dir: Direction) => (dir === 'left' || dir === 'right' ? 0.66 : 0.72);
 /** Height of a snowman over the width of its lower ball. */
 export const PLAYER_TALL = 1.022 / ASPECT.player;
 export const EMPTY_TALL = 1.003 / ASPECT.empty;
@@ -86,7 +76,7 @@ function tallness(obj: GameObject): number {
     case 'snowball': return ballWidth(obj.size);
     case 'player':
     case 'snowman':
-      if (obj.skin) return 0.8 * bodyScale('snowman', obj.size);
+      if (obj.skin) return 0.735 * bodyScale('snowman', obj.size);
       return bodyWidth(obj.size) * (obj.type === 'player' ? PLAYER_TALL : EMPTY_TALL);
     case 'block': return obj.triangleCorner ? 1 : CRATE_WIDTH / ASPECT.crate;
     case 'tree': return treeTall(obj.treeHeight ?? 1);
@@ -100,12 +90,17 @@ function tallness(obj: GameObject): number {
  * middle of the cell, and one that is too tall for that starts just above the edge.
  */
 export function footLine(obj: GameObject): number {
-  return Math.max(0.06, (1 - tallness(obj)) / 2);
+  return Math.max(0.12, (1 - tallness(obj)) / 2);
+}
+
+/** How far a thing goes up with the color wall that rises around it, in cells: its feet end within the opening. */
+export function raiseLine(obj: GameObject): number {
+  return Math.max(HIGH, HIGH + RIM - footLine(obj) * 40) / 40;
 }
 
 /** Width and height of the meltwater under a body, in cells. */
 export function puddleSize(size: number): { width: number; height: number } {
-  return size <= 1 ? { width: 0.76, height: 0.25 } : size === 2 ? { width: 0.94, height: 0.29 } : { width: 1, height: 0.3 };
+  return size <= 1 ? { width: 0.68, height: 0.23 } : size === 2 ? { width: 0.8, height: 0.26 } : { width: 0.86, height: 0.28 };
 }
 
 /** How big the drawing of a body is, relative to its size-3 (snowball: size-2) drawing. */

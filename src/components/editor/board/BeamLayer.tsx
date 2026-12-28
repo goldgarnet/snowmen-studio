@@ -1,16 +1,18 @@
 import type { CSSProperties } from 'react';
 import type { Level, Tile } from '../../../types';
 import { laserBeams } from './beams';
-import { rowZ } from './terrain';
+import { HIGH, rowZ } from './terrain';
 
 /** Laser beams: a hot core in a soft glow, flowing away from the device, with a flare where it hits. */
 export function BeamLayer({ level, size, closed }: { level: Level; size: number; closed: (tile: Tile) => boolean }) {
   return (
     <>
       {laserBeams(level, closed).map(({ row, col, dir, dx, dy, endRow, endCol, stopped }) => {
-        // 장치의 렌즈 밑에서 시작해, 막는 것이 있으면 그 안으로 조금 들어가 끝난다.
+        // 장치의 렌즈 밑에서 시작해, 막는 것이 있으면 그 안으로 조금 들어가 끝난다. 아래쪽 벽은 솟은 만큼 윗면이 일찍 시작한다.
         const from = 0.3;
-        const reach = 0.5 + (stopped ? 0.08 : 0);
+        const below = dy > 0 ? level.tiles[endRow + 1]?.[endCol] : undefined;
+        const raised = below && (level.objects[endRow + 1][endCol]?.type === 'wall' || closed(below)) ? HIGH / 40 : 0;
+        const reach = 0.5 + (stopped ? 0.08 - raised : 0);
         const x1 = (col + 0.5 + dx * from) * size;
         const y1 = (row + 0.5 + dy * from) * size;
         const x2 = (endCol + 0.5 + dx * reach) * size;
