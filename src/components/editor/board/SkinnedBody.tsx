@@ -26,8 +26,8 @@ export function SkinnedBody({ skin, size, isPlayer, px }: {
     </>
   ) : (
     <>
-      <ellipse cx="15.4" cy="4.6" rx="2.7" ry="7" transform="rotate(-8 15.4 4.6)" fill={base} {...line} />
-      <ellipse cx="24.6" cy="4.6" rx="2.7" ry="7" transform="rotate(8 24.6 4.6)" fill={base} {...line} />
+      <ellipse cx="15.4" cy="5.6" rx="2.7" ry="6" transform="rotate(-8 15.4 5.6)" fill={base} {...line} />
+      <ellipse cx="24.6" cy="5.6" rx="2.7" ry="6" transform="rotate(8 24.6 5.6)" fill={base} {...line} />
     </>
   );
   const eyes = isPlayer ? (

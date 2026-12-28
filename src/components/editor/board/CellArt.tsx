@@ -172,16 +172,16 @@ export function PlateRing({ color }: { color: string }) {
 }
 
 /** Snow lies under the object standing here. */
-export function FlakeUnderBadge({ row }: { row: number }) {
+export function FlakeUnderBadge({ row, framed }: { row: number; framed: boolean }) {
   return (
-    <span className="flake-badge" title="이 물체 밑에 눈꽃이 있음" style={{ zIndex: rowZ(row, 16) }}>
+    <span className={`flake-badge ${framed ? 'is-framed' : ''}`} title="이 물체 밑에 눈꽃이 있음" style={{ zIndex: rowZ(row, 16) }}>
       <img src={ART.flakeMark} alt="" draggable={false} />
     </span>
   );
 }
 
 // 아치: 돌로 된 낮은 문. 색 벽(칸을 두르는 틀)과 헷갈리지 않게 색이 없고, 칸 경계 위에만 선다.
-// 가운데 문 모양 표지의 숫자까지 지나갈 수 있다. 크기 2 문은 표지가 더 높고 들보가 두 겹이다.
+// 가운데 문 모양 표지의 숫자까지 지나갈 수 있다. 크기 2 문은 들보가 두 겹이다.
 const GATE = { stone: '#8292ac', lit: '#d3deed', dark: '#5b6a86', line: '#1b2743' };
 
 /**
@@ -209,23 +209,22 @@ export function ArchArt({ level, vertical, part }: { level: number; vertical: bo
   const { stone, lit, line } = GATE;
   if (vertical) {
     // Seen from its end: the top of a narrow wall running down the border.
-    const half = high ? 2.8 : 2;
+    const half = high ? 1.55 : 1.4;
     return (
       <svg className="art-arch" viewBox="0 0 40 40" aria-hidden="true">
-        <rect x={20 - half} y="-1" width={half * 2} height="42" fill={lit} stroke={line} strokeWidth="1.2" />
-        <rect x={20 + half - 1.6} y="0" width="1.1" height="40" fill={stone} />
-        <path d={`M${20 - half} 10h${half * 2}M${20 - half} 30h${half * 2}${high ? 'M20 0V40' : ''}`} stroke={line} strokeWidth="0.8" />
+        <rect x={20 - half} y="-1" width={half * 2} height="42" fill={lit} stroke={line} strokeWidth="0.9" />
+        <rect x={20 + half - 1.3} y="0" width="0.9" height="40" fill={stone} />
+        <path d={`M${20 - half} 10h${half * 2}M${20 - half} 30h${half * 2}${high ? 'M20 0V40' : ''}`} stroke={line} strokeWidth="0.7" />
         {[0, 40].map((y) => <GatePost key={y} x={20} y={y} />)}
       </svg>
     );
   }
-  const [top, foot] = high ? [16.8, 22.8] : [17.6, 22.2];
+  const [top, foot] = [18.4, 21.5];
   return (
     <svg className="art-arch" viewBox="0 0 40 40" aria-hidden="true">
-      <path d={`M0 ${foot + 1.1}H40`} stroke="#14213f" strokeWidth="1.8" opacity="0.2" />
-      <rect x="-1" y={top} width="42" height={foot - top} fill={stone} stroke={line} strokeWidth="1.2" />
-      <rect x="-1" y={top} width="42" height="2" fill={lit} stroke={line} strokeWidth="0.8" />
-      <path d={`M10 ${top + 2}V${foot}M30 ${top + 2}V${foot}${high ? `M0 ${top + 4}H40` : ''}`} stroke={line} strokeWidth="0.8" />
+      <rect x="-1" y={top} width="42" height={foot - top} fill={stone} stroke={line} strokeWidth="0.9" />
+      <rect x="-1" y={top} width="42" height="1.3" fill={lit} stroke={line} strokeWidth="0.6" />
+      <path d={`M10 ${top + 1.3}V${foot}M30 ${top + 1.3}V${foot}${high ? `M0 ${top + 2.2}H40` : ''}`} stroke={line} strokeWidth="0.6" />
       {[0, 40].map((x) => <GatePost key={x} x={x} y={20} />)}
     </svg>
   );
@@ -235,8 +234,8 @@ export function ArchArt({ level, vertical, part }: { level: number; vertical: bo
 function GatePost({ x, y }: { x: number; y: number }) {
   return (
     <g transform={`translate(${x},${y})`}>
-      <rect x="-3" y="-3" width="6" height="7.4" rx="1" fill={GATE.dark} stroke={GATE.line} strokeWidth="1.1" />
-      <rect x="-3.6" y="-5" width="7.2" height="3.8" rx="1.3" fill={GATE.lit} stroke={GATE.line} strokeWidth="1.1" />
+      <rect x="-2.1" y="-2.4" width="4.2" height="5" rx="0.8" fill={GATE.dark} stroke={GATE.line} strokeWidth="0.9" />
+      <rect x="-2.6" y="-4" width="5.2" height="2.9" rx="1" fill={GATE.lit} stroke={GATE.line} strokeWidth="0.9" />
     </g>
   );
 }

@@ -1,4 +1,3 @@
-import type { CSSProperties } from 'react';
 import type { GameObject, Tile } from '../../../types';
 import { buttonMass, objectMass } from '../../../engine/helpers';
 import { buttonColor, buttonKind, wallColor, wallKind } from '../../../utils/buttonGroups';
@@ -8,7 +7,7 @@ import { PlateArt } from './Plate';
 import {
   CrackArt, FlakeArt, FlakeUnderBadge, GoalArt, HoleArt, PlateRing, SoulPlateArt, TriangleArt, TunnelArt, WallArt,
 } from './CellArt';
-import { cornerRadius, rowZ, sideNames, unpackSurroundings } from './terrain';
+import { cornerRadius, sideNames, unpackSurroundings } from './terrain';
 
 /**
  * Everything drawn inside one cell, from the ground up. The board, the palette icons and the
@@ -57,6 +56,7 @@ export function CellContents({ tile, obj, size, row, col, around, goalActive, wa
       {button || tile.isKeyTile ? inside && <div className="in-plate">{emblems}</div> : emblems}
       {/* 눈꽃은 버튼 위 레이어 — 버튼 그림에 가려지지 않게 (2026-11-30) */}
       {tile.isFlake && !covered && <FlakeArt on={flakePlace(tile)} />}
+      {covered && !isWall && tile.isSoulSwap && !tile.isKeyTile && !button && <PlateRing color="#a57bf0" />}
     </>
   );
 
@@ -73,17 +73,15 @@ export function CellContents({ tile, obj, size, row, col, around, goalActive, wa
       {(tile.isRowArch || tile.isColumnArch) && <TunnelArt vertical={tile.isRowArch} row={row} arch={arch} />}
       {tile.isHole && <HoleArt edges={holeEdge} size={size} />}
       {tile.isCrack && <CrackArt warm={tile.isWarm} armed={!!tile.crackArmed} turn={(row * 7 + col * 3) % 4} />}
-      {/* 벽의 안쪽 뒷면은 바닥에 놓인 것 밑에 깔린다. */}
       {frame && (
         <ColorWallArt kind={frame} closed={wallClosed} color={wallColor(tile, frame)} row={row} size={size} arch={arch}
-          total={wallTotal} lit={wallLit} />
+          total={wallTotal} lit={wallLit} tunnel={tile.isRowArch || tile.isColumnArch} />
       )}
-      {frame ? <div className={`frame-things rises ${wallClosed ? 'is-closed' : ''}`} style={{ '--z': rowZ(row, 1) } as CSSProperties}>{plates}</div> : plates}
+      {frame ? <div className="frame-things">{plates}</div> : plates}
       {isWall && <WallArt row={row} col={col} arch={arch} />}
       {tile.triangle && <TriangleArt corner={tile.triangle} row={row} arch={arch} />}
-      {covered && !isWall && tile.isSoulSwap && !tile.isKeyTile && !button && <PlateRing color="#a57bf0" />}
       {/* 물체(상자·레이저·나무·벽 등) 밑에 깔린 눈꽃 — 칸 왼쪽 아래 작은 표식 (2026-11-30) */}
-      {covered && tile.isFlake && size >= 14 && <FlakeUnderBadge row={row} />}
+      {covered && tile.isFlake && size >= 14 && <FlakeUnderBadge row={row} framed={!!frame} />}
     </>
   );
 }

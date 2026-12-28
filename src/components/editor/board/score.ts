@@ -286,7 +286,7 @@ export function planTurn(before: Level, frames: readonly TurnFrame[], dir: Direc
     if (!front.runs.length) {
       const out = turn(level, ball.pos, way);
       const beyond = touchAhead(level, ball.pos, out, ball.obj);
-      if (beyond.reach < 0.6) link(front, null, 'stop', time, out, { reach: beyond.reach, surface: 'snow' });
+      link(front, null, 'stop', time, out, { reach: beyond.reach, surface: 'snow' });
     }
   };
 

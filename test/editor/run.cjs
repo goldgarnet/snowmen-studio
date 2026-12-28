@@ -24,11 +24,13 @@ const { paintCell } = require('../../src/utils/editorPaint.ts');
 
 // 그림 파일을 부르는 모듈(board/assets.ts)도 불러올 수 있게 — 그림은 빈 이름이면 된다.
 for (const kind of ['.webp', '.svg']) require.extensions[kind] = (module) => { module.exports = ''; };
-const { halfWidth, meetings, pushRolls } = require('../../src/components/editor/board/collisions.ts');
+const { ballWidth, bodyWidth, footLine, treeTall } = require('../../src/components/editor/board/assets.ts');
+const { halfWidth, meetings, pushRolls, touchAhead } = require('../../src/components/editor/board/collisions.ts');
 const { edgeNear, edgesAlong } = require('../../src/components/editor/board/edges.ts');
 const { corners } = require('../../src/components/editor/board/keyframes.ts');
 const { perform } = require('../../src/components/editor/board/perform.ts');
 const { planTurn } = require('../../src/components/editor/board/score.ts');
+const terrain = require('../../src/components/editor/board/terrain.ts');
 const { isPosed, motionAt } = require('../../src/components/editor/board/track.ts');
 const { TurnQueue, atOnce, playbackOf } = require('../../src/components/editor/useTurnPlayback.ts');
 const { advanceSolutionState, createSolutionState } = require('../../src/utils/solution.ts');
@@ -796,6 +798,58 @@ test('재생할 판: 턴이 시작할 때의 판에서 시작해 룰이 끝낸 �
     const wait = playbackOf(level, 'wait', { frames: [], level: result.level }, (shown) => shown);
     assert.equal(wait.steps.length, 1);
     assert.equal(wait.steps[0].cue.plan, undefined);
+  }
+});
+
+// ── 색 벽(2026-12-29 사용자 결정): 솟는 것은 벽뿐이다. 칸에 놓인 것은 움직이지도 크기가 바뀌지도 않고, 벽이 솟든 내려가든 구멍 안에 다 들어간다 ──
+test('색 벽 칸에 설 수 있는 것은 모두 벽의 구멍 안에 들어가고, 벽 밖에서와 크기가 같다', () => {
+  const { HIGH, MAKE_ROOM, RIM, T, R, B, L } = terrain;
+  const things = [
+    ...[1, 2].map((size) => ({ type: 'snowball', size })),
+    ...['snowman', 'player'].flatMap((type) => [1, 2, 3].flatMap((size) => (
+      [undefined, 'chiikawa', 'hachiware', 'usagi'].map((skin) => ({ type, size, skin }))))),
+    { type: 'block', size: 1 },
+    ...['up', 'down', 'left', 'right'].map((laserDirection) => ({ type: 'laser', size: 1, laserDirection })),
+    ...[1, 2, 3, 4].map((treeHeight) => ({ type: 'tree', size: 100, treeHeight })),
+  ];
+  for (let arch = 0; arch < 16; arch++) {
+    const room = (side) => (arch & side ? MAKE_ROOM[side] : 0);
+    const thick = [(RIM * (40 - room(T) - room(B))) / 40, (RIM * (40 - room(L) - room(R))) / 40];
+    // 내려간 벽의 위쪽 변과 솟은 벽의 아래쪽 변이 가장 안쪽까지 온다.
+    const [above, below] = [room(T) + thick[0], room(B) + thick[0] + HIGH];
+    const beside = Math.max(room(L), room(R)) + thick[1];
+    for (const thing of things) {
+      const name = `${thing.type} ${thing.skin ?? thing.treeHeight ?? thing.laserDirection ?? ''} ${thing.size} · 아치 ${arch}`;
+      const foot = footLine(thing, true) * 40; // 칸 한가운데에 서므로 머리 위에도 이만큼 남는다
+      assert.ok(foot >= above && foot >= below, `${name}: 위아래로 ${foot.toFixed(2)} 남는데 ${Math.max(above, below).toFixed(2)} 이 있어야 한다`);
+      assert.ok((0.5 - halfWidth(thing)) * 40 >= beside, `${name}: 옆으로 넘친다`);
+      if (thing.type !== 'tree') assert.equal(footLine(thing), footLine(thing, true), name);
+    }
+  }
+});
+
+test('크기 1 · 2 · 3 은 차례로 커지고, 큰 눈덩이는 크기 3 눈사람의 아래 공보다 넓지 않으며, 나무는 제 칸 안에 선다', () => {
+  assert.ok(bodyWidth(2) / bodyWidth(1) > 1.15 && bodyWidth(3) / bodyWidth(2) > 1.15);
+  assert.ok(ballWidth(2) / ballWidth(1) > 1.3 && ballWidth(2) <= bodyWidth(3));
+  for (const treeHeight of [1, 2, 3, 4]) {
+    assert.ok(footLine({ type: 'tree', size: 100, treeHeight }) + treeTall(treeHeight) <= 1, `나무 ${treeHeight}`);
+  }
+});
+
+test('솟은 색 벽에 갇힌 몸은 막힌 쪽으로 밀어도 벽 위로 올라타지 않는다', () => {
+  const level = board();
+  Object.assign(level.tiles[1][1], { isYellowWall: true });
+  level.objects[1][1] = { type: 'player', size: 3, isMelting: false, createdAt: 0 };
+  for (const dir of ['up', 'down', 'left', 'right']) assert.ok(touchAhead(level, { row: 1, col: 1 }, dir, level.objects[1][1]).reach <= 0.02, dir);
+});
+
+test('굴러온 공에 맞은 공은 뒤에 선 작은 눈사람에게까지 밀린다(크기가 바뀌어도)', () => {
+  for (const size of [1, 2, 3]) {
+    const level = createLevel(8, 1);
+    const put = (col, type, size) => { level.objects[0][col] = { type, size, isMelting: false, createdAt: 0, motionId: `${type}-${col}` }; };
+    put(0, 'player', 2); put(1, 'snowball', 1); put(4, 'snowball', 1); put(5, 'snowman', size); put(6, 'snowman', 3);
+    const { links } = planTurn(level, executeTurn(level, 'right').frames, 'right');
+    assert.ok(links.some((link) => link.rear.id === 'snowball-4' && !link.front), `크기 ${size}`);
   }
 });
 

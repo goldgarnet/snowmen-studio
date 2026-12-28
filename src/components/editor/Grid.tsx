@@ -3,7 +3,7 @@ import { GameObject, Level, Tile, type TriangleCorner } from '../../types';
 import { closedWallJudge, isButtonPressed } from '../../engine/helpers';
 import { groupProgress, wallKind } from '../../utils/buttonGroups';
 import { TICK_MS } from '../../utils/animation';
-import { footLine, raiseLine } from './board/assets';
+import { footLine } from './board/assets';
 import { BeamLayer } from './board/BeamLayer';
 import { ArchArt } from './board/CellArt';
 import { CellContents } from './board/CellContents';
@@ -85,13 +85,11 @@ function shallowEqualRecord(a: object | null, b: object | null): boolean {
 
 function collectMotionPositions(level: Level): Map<string, MotionInfo> {
   const positions = new Map<string, MotionInfo>();
-  const closed = closedWallJudge(level);
   for (let row = 0; row < level.height; row++) {
     for (let col = 0; col < level.width; col++) {
       const object = level.objects[row][col];
       if (object) positions.set(motionIdOf(object, row, col), {
-        row, col, type: object.type, size: object.size, foot: footLine(object), half: halfWidth(object),
-        up: closed(level.tiles[row][col]) ? raiseLine(object) : 0,
+        row, col, type: object.type, size: object.size, foot: footLine(object, !!wallKind(level.tiles[row][col])), half: halfWidth(object, !!wallKind(level.tiles[row][col])),
       });
     }
   }
@@ -170,26 +168,25 @@ const GridCell = memo(function GridCell({
 // One element per object for as long as the object lives (its motionId is the React key), so
 // a melt carries on while the object changes cells. While it moves, an animation of the whole
 // turn holds its transform (board/conductor.ts); this one is where it rests.
-const BoardObject = memo(function BoardObject({ id, obj, row, col, cellSize, ring, melting, wedge, tunnel, frame }: {
+const BoardObject = memo(function BoardObject({ id, obj, row, col, cellSize, ring, melting, wedge, tunnel, framed }: {
   id: string; obj: GameObject; row: number; col: number; cellSize: number; ring: boolean; melting: boolean;
   /** Corner wall in the same cell: the body stands a little aside, so its number stays readable. */
   wedge?: TriangleCorner;
   /** Behind the front wall of a sideways tunnel. */
   tunnel: boolean;
-  /** In the cell of a color wall: it goes up with the wall. */
-  frame: 'up' | 'down' | null;
+  /** In the cell of a color wall. */
+  framed: boolean;
 }) {
   return (
     <div className={`object obj-${obj.type} size-${obj.size} ${melting ? 'melting' : ''}`} data-motion-id={id}
       style={{ '--col': col, '--row': row, transform: `translate(${col * cellSize}px, ${row * cellSize}px)`, zIndex: rowZ(row, 2) } as CSSProperties}>
-      <ObjectArt obj={obj} size={cellSize} ring={ring} melting={melting}
-        seat={wedge ? `by-wedge-${wedge}` : tunnel ? 'in-tunnel' : frame ? `rises ${frame === 'up' ? 'is-closed' : ''}` : ''} />
+      <ObjectArt obj={obj} size={cellSize} ring={ring} melting={melting} framed={framed}
+        seat={wedge ? `by-wedge-${wedge}` : tunnel ? 'in-tunnel' : ''} />
     </div>
   );
 }, (prev, next) => (
   prev.id === next.id && prev.row === next.row && prev.col === next.col && prev.cellSize === next.cellSize &&
-  prev.ring === next.ring && prev.melting === next.melting && prev.wedge === next.wedge && prev.tunnel === next.tunnel &&
-  prev.frame === next.frame &&
+  prev.ring === next.ring && prev.melting === next.melting && prev.wedge === next.wedge && prev.tunnel === next.tunnel && prev.framed === next.framed &&
   shallowEqualRecord(prev.obj, next.obj)
 ));
 
@@ -398,7 +395,7 @@ export default function Grid({
       fxGroundRef.current.replaceChildren();
       particlesRef.current?.clear();
       const soul = [...positions].find(([, info]) => info.type === 'player');
-      memory.soulAt = soul ? { id: soul[0], row: soul[1].row, col: soul[1].col, up: soul[1].up } : null;
+      memory.soulAt = soul ? { id: soul[0], row: soul[1].row, col: soul[1].col } : null;
     } else if (shown.cellSize !== cellSize) {
       memory.endFlight?.();
     }
@@ -545,7 +542,7 @@ export default function Grid({
             return (
               <BoardObject key={id} id={id} obj={obj} row={row} col={col} cellSize={cellSize}
                 ring={!!highlightPlayer && obj.type === 'player'} melting={!thumbnail && losesSize(obj, tile)} wedge={tile.triangle}
-                tunnel={tile.isColumnArch} frame={wallKind(tile) && (wallClosed(tile) ? 'up' : 'down')} />
+                tunnel={tile.isColumnArch} framed={!!wallKind(tile)} />
             );
           })}
         </div>

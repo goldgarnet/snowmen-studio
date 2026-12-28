@@ -242,7 +242,7 @@
   position: absolute;
   left: 0; right: 0; top: calc(100% - var(--cs) * 0.05);
   height: calc(var(--lift) + var(--cs) * 0.05);
-  background: url('../../assets/board/wall_lip.webp') calc(var(--cs) * var(--tx, 0) * -1) 100% / calc(var(--cs) * 4) auto;
+  background: url('../../assets/board/wall_lip.webp') calc(var(--cs) * var(--tx, 0) * -1) 100% / calc(var(--cs) * 4) auto repeat-x;
 }
 .wall-top::before, .hollow::before {
   content: '';
@@ -255,7 +255,8 @@
 .wall-shade { position: absolute; inset: 0; z-index: 2; overflow: hidden; pointer-events: none; }
 .wall-shade svg {
   position: absolute; inset: 0; width: 100%; height: 100%; display: block; overflow: visible; fill: #1b284c;
-  filter: drop-shadow(0 calc(var(--cs) * 0.13) calc(var(--cs) * 0.042) rgba(27, 40, 76, 0.9)) drop-shadow(0 calc(var(--cs) * 0.13) calc(var(--cs) * 0.095) rgba(20, 32, 66, 0.55));
+  /* In steps smaller than the near side of a color wall is thick: so no lighter stripe shows between its foot and its shade. */
+  filter: drop-shadow(0 calc(var(--cs) * 0.07) calc(var(--cs) * 0.018) rgba(27, 40, 76, 0.92)) drop-shadow(0 calc(var(--cs) * 0.07) calc(var(--cs) * 0.036) rgba(27, 40, 76, 0.86)) drop-shadow(0 calc(var(--cs) * 0.14) calc(var(--cs) * 0.095) rgba(20, 32, 66, 0.5));
 }
 .wall-shade path.rises { opacity: var(--up); }
 
@@ -267,6 +268,8 @@
 .rises.is-closed { --up: 1; transition: --up 0.36s cubic-bezier(0.3, 0.3, 0.35, 1), z-index 0s; }
 .art-frame { --u: calc(var(--cs) / 40); position: absolute; z-index: 1; pointer-events: none; }
 .art-frame.is-closed { z-index: var(--z); }
+.art-frame.frame-floor { z-index: 3; }
+.art-frame.frame-over { z-index: var(--z); }
 .art-frame :is(div, i, b, svg) { position: absolute; }
 /* The room above the ground that the block moves in, down to its foot. */
 .frame-rise { inset: calc(var(--lift) * -1) 0 0; overflow: hidden; }
@@ -279,24 +282,24 @@
 .hollow::before { opacity: var(--up); }
 .art-frame .wall-lip { opacity: min(1, var(--up) * 8); }
 .groove { width: 100%; height: 100%; overflow: visible; fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.groove-bed { stroke: rgba(26, 38, 68, 0.9); stroke-width: 3.2; }
+.groove-bed { stroke: rgba(26, 38, 68, 0.9); stroke-width: 2.8; }
 .groove-bed circle { fill: rgba(26, 38, 68, 0.9); }
-.groove-line { stroke-width: 2.1; }
+.groove-line { stroke-width: 1.9; }
 .groove-line > * { stroke: color-mix(in srgb, var(--face) 62%, var(--deep)); transition: stroke 0.12s; }
 .groove-line circle { fill: color-mix(in srgb, var(--face) 62%, var(--deep)); }
 .groove-line .is-lit { stroke: var(--face); filter: drop-shadow(0 0 calc(var(--cs) * 0.02) var(--glow)); }
 .groove-line circle.is-lit { fill: var(--face); }
 .groove-core { stroke: var(--on); stroke-width: 0.75; }
 .groove-core circle { fill: var(--on); stroke: none; }
-.groove.is-small .groove-bed { stroke-width: 4.4; }
-.groove.is-small .groove-line { stroke-width: 3.2; }
+.groove.is-small .groove-bed { stroke-width: 3.4; }
+.groove.is-small .groove-line { stroke-width: 2.6; }
 .groove.is-small .groove-core { stroke-width: 1.1; }
 /* The edges of the slot: the upper ones throw a shade on the block while it lies below the ground. */
 .frame-slot { overflow: hidden; opacity: calc(1 - var(--up)); box-shadow: inset 0 calc(var(--u) * 1.3) calc(var(--u) * 0.8) rgba(30, 52, 96, 0.5), inset calc(var(--u) * 0.7) 0 calc(var(--u) * 0.6) rgba(30, 52, 96, 0.3), inset 0 0 0 max(0.6px, calc(var(--u) * 0.35)) rgba(40, 62, 104, 0.45); }
-.frame-slot > b { inset: calc(var(--u) * 6.7); border-radius: calc(var(--u) * 3.4); box-shadow: 0 calc(var(--u) * 1.2) calc(var(--u) * 0.8) rgba(30, 52, 96, 0.5), 0 0 0 max(0.6px, calc(var(--u) * 0.35)) rgba(40, 62, 104, 0.4); }
+.frame-slot > b { inset: calc(var(--u) * 4.6); border-radius: calc(var(--u) * 2.8); box-shadow: 0 calc(var(--u) * 1.2) calc(var(--u) * 0.8) rgba(30, 52, 96, 0.5), 0 0 0 max(0.6px, calc(var(--u) * 0.35)) rgba(40, 62, 104, 0.4); }
 /* Inside, seen through the opening: the far side of the wall comes up out of the ground at the far edge of the opening, and the
    ground lies in the shade. */
-.frame-well { left: calc(var(--u) * 5.9); right: calc(var(--u) * 5.9); top: calc(var(--u) * 5.9 - var(--lift)); height: calc(var(--lift) + var(--u) * 0.8); overflow: hidden; }
+.frame-well { left: calc(var(--u) * 3.8); right: calc(var(--u) * 3.8); top: calc(var(--u) * 3.8 - var(--lift)); height: calc(var(--lift) + var(--u) * 0.8); overflow: hidden; }
 .frame-well > i {
   inset: 0;
   translate: 0 calc((1 - var(--up)) * 100%);
@@ -304,13 +307,14 @@
   background-blend-mode: normal, multiply, normal;
 }
 .frame-dusk {
-  inset: calc(var(--u) * 6.3) calc(var(--u) * 5.9) calc(var(--u) * 5.9);
+  inset: calc(var(--u) * 4.2) calc(var(--u) * 3.8) calc(var(--u) * 3.8);
   opacity: var(--up);
   background: linear-gradient(to right, rgba(20, 34, 66, 0.36), transparent 14% 86%, rgba(20, 34, 66, 0.36)), linear-gradient(to bottom, rgba(20, 34, 66, 0.52), rgba(20, 34, 66, 0.2) 55%);
 }
-/* What lies in the cell of a color wall: always small enough to leave the block free, and it goes up with it. */
-.frame-things { position: absolute; inset: 0; z-index: 4; translate: 0 calc(var(--up) * var(--lift) * -1); scale: 0.88; pointer-events: none; }
-.frame-things.is-closed { z-index: var(--z); }
+/* What lies in the cell of a color wall is a little smaller, whether the wall is up or down, and never moves: only the wall does. */
+.frame-things { position: absolute; inset: 0; z-index: 4; scale: 0.81; pointer-events: none; }
+.frame-things .plate-ring { inset: 13%; }
+.frame-things .art-flake.on-plate > img { inset: 11%; width: 78%; height: 78%; }
 
 /* Corner walls */
 .art-wedge { position: absolute; inset: 0; pointer-events: none; }
@@ -341,6 +345,8 @@
   pointer-events: none;
 }
 .flake-badge img { width: 88%; height: 88%; }
+/* In a color wall it lies within the opening. */
+.flake-badge.is-framed { left: 13%; bottom: 20%; width: max(8px, 24%); height: max(8px, 24%); filter: none; }
 
 .arch { position: absolute; pointer-events: none; }
 .art-arch { display: block; width: 100%; height: 100%; overflow: visible; }
@@ -357,8 +363,6 @@
 .obj-seat.by-wedge-tr { translate: -9% 5%; }
 .obj-seat.by-wedge-tl { translate: 9% 5%; }
 .obj-seat.in-tunnel { translate: 0 min(0%, var(--foot) * 100% - 16%); }
-/* Up with the color wall it is in (assets.ts raiseLine). */
-.obj-seat.rises { translate: 0 calc(var(--up) * var(--raise) * -100%); }
 .obj-lift {
   position: absolute;
   inset: 0 0 calc(var(--foot) * 100%);
@@ -368,11 +372,11 @@
 }
 .obj-lift.is-flat { inset: 0; }
 .obj-body { position: relative; flex: none; transform-origin: 50% 100%; }
-.obj-img { transform-origin: 50% 100%; }
+.obj-img { display: block; transform-origin: 50% 100%; }
 .obj-shadow {
   position: absolute;
   left: 50%;
-  bottom: calc(var(--foot) * 100% - 6%);
+  bottom: calc(var(--foot) * 100% - 1.5%);
   border-radius: 50%;
   background: radial-gradient(closest-side, rgba(20, 40, 80, 0.55), rgba(20, 40, 80, 0.34) 58%, rgba(20, 40, 80, 0));
 }
@@ -386,6 +390,7 @@
   color: #33568c;
 }
 .obj-player .obj-num { color: #1d5c70; }
+.obj-num.is-beside { left: 50%; right: -32%; -webkit-text-stroke: calc(var(--cs) * 0.09) #fff; paint-order: stroke fill; }
 .tree-num {
   position: absolute;
   left: 0;
@@ -400,10 +405,10 @@
 }
 .obj-ring {
   position: absolute;
-  left: 8%;
-  right: 8%;
-  bottom: calc(var(--foot) * 100% - 9%);
-  height: 32%;
+  left: 14%;
+  right: 14%;
+  bottom: max(19.5%, var(--foot) * 100% - 3%);
+  height: 22%;
   border-radius: 50%;
   border: max(1.5px, calc(var(--cs) * 0.034)) solid rgba(24, 188, 190, 0.85);
   background: radial-gradient(closest-side, rgba(70, 224, 224, 0.1), rgba(70, 224, 224, 0.42));
@@ -441,22 +446,22 @@
 .size-1 .melt-drips img { --d: calc(var(--cs) * 0.12); --fall: 0.16; }
 .melt-drips img.a { left: calc(var(--d) * -0.35); top: 34%; }
 .melt-drips img.b { right: calc(var(--d) * -0.35); top: 46%; }
-.melt-drips img.c { --fall: 0.08; left: calc(var(--d) * -0.2); top: 68%; }
-.melt-drips img.d { --fall: 0.06; right: calc(var(--d) * -0.15); top: 72%; }
+.melt-drips img.c { --fall: 0.03; left: calc(var(--d) * -0.2); top: 64%; }
+.melt-drips img.d { --fall: 0.02; right: calc(var(--d) * -0.15); top: 66%; }
 /* Steam beside the head. */
 .melt-drips i {
   position: absolute;
-  top: calc(var(--cs) * -0.1);
-  width: calc(var(--cs) * 0.13);
-  height: calc(var(--cs) * 0.3);
+  top: calc(var(--cs) * 0.01);
+  width: calc(var(--cs) * 0.12);
+  height: calc(var(--cs) * 0.27);
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 24'%3E%3Cpath d='M5 22C0 18 9.6 14 5 10C1.4 6.8 7 4.4 5 2' fill='none' stroke='%237d95b5' stroke-width='4' stroke-linecap='round'/%3E%3Cpath d='M5 22C0 18 9.6 14 5 10C1.4 6.8 7 4.4 5 2' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'/%3E%3C/svg%3E") center / contain no-repeat;
 }
 .melt-drips i.a { left: 0; }
-.melt-drips i.b { right: 0; top: calc(var(--cs) * -0.16); }
+.melt-drips i.b { right: 0; top: calc(var(--cs) * -0.03); }
 .melting .obj-num { -webkit-text-stroke: calc(var(--cs) * 0.055) #fff; paint-order: stroke fill; }
 .obj-player.melting .obj-img { filter: drop-shadow(0 0 calc(var(--cs) * 0.05) rgba(255, 112, 60, 0.9)); }
 
-.skin-asleep { filter: drop-shadow(0 0 1.5px rgba(106, 170, 255, 0.9)); }
+.skin-asleep { filter: drop-shadow(0 0 calc(var(--cs) * 0.015) rgba(106, 170, 255, 0.9)); }
 
 /* ───────── laser beams ───────── */
 
@@ -493,7 +498,7 @@
 
 /* ───────── the board in play: idle life ───────── */
 
-.lively .obj-seat:not(.rises) { transition: translate 0.15s ease-out; }
+.lively .obj-seat { transition: translate 0.15s ease-out; }
 .lively .obj-player .obj-img { animation: breathe 2.8s ease-in-out infinite; }
 .lively .obj-ring { animation: ring-pulse 2.8s ease-in-out infinite; }
 .lively .is-active .goal-glow, .editable .is-active .goal-glow { animation: goal-pulse 2.4s ease-in-out infinite; }

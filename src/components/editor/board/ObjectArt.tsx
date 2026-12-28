@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import type { GameObject, TriangleCorner } from '../../../types';
 import {
-  ART, ASPECT, CRATE_WIDTH, EMPTY_TALL, PLAYER_TALL, ballWidth, bodyWidth, footLine, laserTall, puddleSize, raiseLine, treeTall,
+  ART, ASPECT, CRATE_WIDTH, EMPTY_TALL, PLAYER_TALL, SKIN_WIDE, ballWidth, bodyWidth, footLine, laserTall, laserWide, puddleLine, puddleSize, treeTall,
 } from './assets';
 import { SkinnedBody } from './SkinnedBody';
 
@@ -21,7 +21,7 @@ function Puddle({ size, foot }: { size: number; foot: number }) {
   const { width, height } = puddleSize(size);
   return (
     <img className="melt-puddle" src={ART.puddle} alt="" draggable={false}
-      style={{ width: `${width * 100}%`, height: `${height * 100}%`, bottom: `${Math.max(-0.01, foot - height * 0.45) * 100}%` }} />
+      style={{ width: `${width * 100}%`, height: `${height * 100}%`, bottom: `${puddleLine(foot, height) * 100}%` }} />
   );
 }
 
@@ -52,7 +52,7 @@ export function ObjectArt({ seat = '', ...art }: ArtProps & {
   seat?: string;
 }) {
   return (
-    <div className={`obj-seat ${seat}`} style={{ '--foot': footLine(art.obj), '--raise': raiseLine(art.obj) } as CSSProperties}>
+    <div className={`obj-seat ${seat}`} style={{ '--foot': footLine(art.obj, art.framed) } as CSSProperties}>
       <Standing {...art} />
     </div>
   );
@@ -66,9 +66,11 @@ interface ArtProps {
   ring?: boolean;
   /** This body loses a size at the end of the turn unless it leaves the sun. */
   melting?: boolean;
+  /** It stands in the cell of a color wall. */
+  framed?: boolean;
 }
 
-function Standing({ obj, size, ring = false, melting = obj.isMelting }: ArtProps) {
+function Standing({ obj, size, ring = false, melting = obj.isMelting, framed }: ArtProps) {
   const px = (cells: number) => Math.round(cells * size * 10) / 10;
   const numbers = size >= 16;
 
@@ -79,7 +81,7 @@ function Standing({ obj, size, ring = false, melting = obj.isMelting }: ArtProps
         {melting && <Puddle size={obj.size} foot={footLine(obj)} />}
         {ring && <span className="obj-ring" />}
         <div className="obj-lift"><div className="obj-body">
-          <SkinnedBody skin={obj.skin} size={obj.size} isPlayer={obj.type === 'player'} px={px(0.873)} />
+          <SkinnedBody skin={obj.skin} size={obj.size} isPlayer={obj.type === 'player'} px={px(SKIN_WIDE[obj.skin])} />
           {melting && <Drips />}
         </div></div>
       </>
@@ -91,6 +93,9 @@ function Standing({ obj, size, ring = false, melting = obj.isMelting }: ArtProps
     case 'snowman': {
       const body = bodyWidth(obj.size);
       const isPlayer = obj.type === 'player';
+      const digit = Math.max(8, px(body * 0.34));
+      /** On a small cell it does not fit on the belly of the player: it stands beside that, and the face stays free. */
+      const beside = isPlayer && digit * 0.72 > px(body * 0.32);
       return (
         <>
           <Shadow width={body * 1.12} size={size} />
@@ -101,7 +106,7 @@ function Standing({ obj, size, ring = false, melting = obj.isMelting }: ArtProps
               style={{ width: px(body * (isPlayer ? 1.022 : 1.003)), height: px(body * (isPlayer ? PLAYER_TALL : EMPTY_TALL)) }} />
             {melting && <Wet mask={isPlayer ? ART.player : ART.empty} />}
             {numbers && (
-              <span className="obj-num" style={{ fontSize: Math.max(8, px(body * 0.32)), bottom: px(body * (isPlayer ? 0.075 : 0.24)) }}>
+              <span className={`obj-num ${beside ? 'is-beside' : ''}`} style={{ fontSize: digit, bottom: px(body * (beside ? 0.14 : isPlayer ? 0.015 : 0.05)) }}>
                 {obj.size}
               </span>
             )}
@@ -143,7 +148,7 @@ function Standing({ obj, size, ring = false, melting = obj.isMelting }: ArtProps
       }
       return (
         <>
-          <Shadow width={0.92} size={size} />
+          <Shadow width={0.7} size={size} />
           <div className="obj-lift"><div className="obj-body">
             <img className="obj-img" src={ART.crate} alt="" draggable={false} style={{ width: px(CRATE_WIDTH), height: px(CRATE_WIDTH / ASPECT.crate) }} />
           </div></div>
@@ -152,14 +157,14 @@ function Standing({ obj, size, ring = false, melting = obj.isMelting }: ArtProps
     }
     case 'tree': {
       const height = obj.treeHeight ?? 1;
-      const tall = treeTall(height);
+      const tall = treeTall(height, framed);
       return (
         <>
-          <Shadow width={0.8} size={size} />
+          <Shadow width={framed ? 0.52 : 0.68} size={size} />
           <div className="obj-lift"><div className="obj-body">
             <img className="obj-img" src={ART.tree} alt="" draggable={false} style={{ width: px(tall * ASPECT.tree), height: px(tall) }} />
             {numbers && (
-              <span className="tree-num" style={{ fontSize: Math.max(8, px(0.2)) }} title="나무 높이 (그림자 길이)">
+              <span className="tree-num" style={{ fontSize: Math.max(8, px(framed ? 0.17 : 0.2)) }} title="나무 높이 (그림자 길이)">
                 {Number.isInteger(height) ? height : height.toFixed(1)}
               </span>
             )}
@@ -170,13 +175,11 @@ function Standing({ obj, size, ring = false, melting = obj.isMelting }: ArtProps
     case 'laser': {
       const dir = obj.laserDirection ?? 'right';
       const side = dir === 'left' || dir === 'right';
-      const height = laserTall(dir);
-      const aspect = side ? ASPECT.laser : dir === 'up' ? ASPECT.laserUp : ASPECT.laserDown;
-      const style: CSSProperties = { width: px(height * aspect), height: px(height) };
+      const style: CSSProperties = { width: px(laserWide(dir)), height: px(laserTall(dir)) };
       if (dir === 'left') style.transform = 'scaleX(-1)';
       return (
         <>
-          <Shadow width={0.8} size={size} />
+          <Shadow width={0.7} size={size} />
           <div className="obj-lift"><div className="obj-body">
             <img className="obj-img" src={side ? ART.laser : dir === 'up' ? ART.laserUp : ART.laserDown} alt="" draggable={false} style={style} />
           </div></div>

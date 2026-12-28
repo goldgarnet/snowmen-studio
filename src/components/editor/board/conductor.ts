@@ -203,7 +203,7 @@ export class Conductor {
     return at && kind !== 'ghost' ? { x: at.col, y: at.row, sx: 1, sy: 1, lift: 0 } : null;
   }
 
-  /** How a cell places what stands in it: beside a corner wall, in a tunnel, in a closed colour wall (Grid.css .obj-seat). */
+  /** How a cell places what stands in it: beside a corner wall, in a tunnel (Grid.css .obj-seat). */
   private seatOf(element: HTMLElement): Seat {
     const cell = element.getBoundingClientRect();
     const seat = element.querySelector('.obj-seat')!.getBoundingClientRect();

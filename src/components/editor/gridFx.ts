@@ -1,6 +1,6 @@
 import type { Level } from '../../types';
 import { isLevelCleared, type TurnFramePhase } from '../../engine/turn';
-import { closedWallJudge, getNextPos, isButtonPressed } from '../../engine/helpers';
+import { closedWallJudge, getNextPos, isButtonPressed, isClosedWallTile } from '../../engine/helpers';
 import { buttonColor, buttonKind, wallKind } from '../../utils/buttonGroups';
 import { ART, PLAYER_TALL, bodyScale, bodyWidth, flakePlace, flakeSrc, puddleSize } from './board/assets';
 import { laserBeams } from './board/beams';
@@ -42,7 +42,7 @@ export function makeFxCue(phase: TurnFramePhase | null, plan?: TurnPlan): GridFx
 /** 프레임 사이에 이어지는 것들 — Grid 가 하나 만들어 계속 넘긴다. */
 export interface FxMemory {
   /** 영혼이 마지막으로 있던 칸(몸이 죽은 뒤 옮겨 갈 때의 출발점). */
-  soulAt: { row: number; col: number; up: number; id: string } | null;
+  soulAt: { row: number; col: number; id: string } | null;
   /** 날고 있는 영혼을 바로 끝낸다. */
   endFlight: (() => void) | null;
 }
@@ -118,7 +118,7 @@ export function runGridFx(ctx: FxContext): void {
   const { elements, layer, ground, particles, conductor, level, oldLevel, cellSize: cs, phase, previous, next, memory } = ctx;
   const d = Math.max(60, ctx.tickMs);
   const spray = new Spray(particles, cs, d);
-  const mid = (at: MotionInfo) => ({ x: (at.col + 0.5) * cs, y: (at.row + 0.5 - at.up) * cs });
+  const mid = (at: { row: number; col: number }) => ({ x: (at.col + 0.5) * cs, y: (at.row + 0.5) * cs });
   /** 부딪혀 멈춘 턴에 녹으면, 부딪히는 것이 끝난 다음에 녹는다. */
   const restsIn = (id: string) => Math.min(d * 2.4, conductor.left(id));
 
@@ -145,7 +145,7 @@ export function runGridFx(ctx: FxContext): void {
       flySoul(ctx, spray, soulWas, to, elements.get(id), sleeping ? makeGhost(ctx, sleeping[0]) : null, d);
     }
   }
-  if (soulNow) memory.soulAt = { row: soulNow[1].row, col: soulNow[1].col, up: soulNow[1].up, id: soulNow[0] };
+  if (soulNow) memory.soulAt = { row: soulNow[1].row, col: soulNow[1].col, id: soulNow[0] };
 
   // ── 2. 크기 변화(녹기·눈꽃 먹기)와 눈덩이 → 눈사람: 같은 몸이 커지거나 줄거나 바뀐다.
   for (const [id, info] of next) {
@@ -378,9 +378,9 @@ function meltDown(
     { translate: '0 0', scale: '0.95 1.05', offset: 0.75 },
     { translate: '0 0', scale: '1 1' },
   ], { duration: ms, delay: wait, easing: 'ease-out', fill: 'backwards' });
-  renumber(element, info.size + 1, wait + ms * 0.3);
+  renumber(element, info.size + 1, wait + ms * 0.7);
   play(element.querySelector('.obj-num'), [
-    { transform: 'scale(1)' }, { transform: 'scale(1.9)', offset: 0.45 }, { transform: 'scale(1.7)', offset: 0.7 }, { transform: 'scale(1)' },
+    { transform: 'scale(1)' }, { transform: 'scale(1)', offset: 0.42 }, { transform: 'scale(1.9)', offset: 0.62 }, { transform: 'scale(1.7)', offset: 0.78 }, { transform: 'scale(1)' },
   ], { duration: ms * 1.6, delay: wait, easing: 'ease-out' });
 
   const shell = element.cloneNode(true) as HTMLElement;
@@ -410,7 +410,7 @@ function pool(ground: HTMLElement, at: MotionInfo, size: number, cs: number, ms:
   water.style.width = `${w}px`;
   water.style.height = `${h}px`;
   water.style.left = `${(at.col + 0.5) * cs - w / 2}px`;
-  water.style.top = `${(at.row + 1 - at.foot - at.up) * cs - h * 0.52}px`;
+  water.style.top = `${(at.row + 1 - at.foot) * cs - h * 0.52}px`;
   ground.appendChild(water);
   hideUntil(water, wait);
   play(water, [
@@ -424,7 +424,7 @@ function pool(ground: HTMLElement, at: MotionInfo, size: number, cs: number, ms:
 /** 튀는 물방울과 피어오르는 김. */
 function runOff(spray: Spray, at: MotionInfo, cs: number, amount: number, wait: number): void {
   const x = (at.col + 0.5) * cs;
-  const y = (at.row + 0.5 - at.up) * cs;
+  const y = (at.row + 0.5) * cs;
   spray.burst('drop', x, y, Math.round(11 * amount), { speed: 0.72, up: 1.25, size: 1.5, last: 1.5, delay: wait });
   spray.steam(x, y - cs * 0.2, Math.round(8 * amount), wait);
 }
@@ -443,14 +443,14 @@ function build(body: HTMLElement | null, spray: Spray, ground: HTMLElement, at: 
 
 /** 겨울 요정이 옛 몸(또는 죽은 자리)에서 떠올라 새 몸으로 들어간다. 도착할 때까지 새 몸은 자고 있다. */
 function flySoul(
-  ctx: FxContext, spray: Spray, from: { row: number; col: number; up: number }, to: { row: number; col: number; up: number },
+  ctx: FxContext, spray: Spray, from: { row: number; col: number }, to: { row: number; col: number },
   target: HTMLElement | undefined, sleeping: HTMLElement | null, d: number,
 ): void {
   const { layer, ground, cellSize: cs, particles, memory } = ctx;
   const distance = Math.hypot(to.row - from.row, to.col - from.col);
   const ms = Math.min(760, d * (2.4 + Math.min(4, distance) * 0.45));
-  const a = { x: (from.col + 0.5) * cs, y: (from.row + 0.42 - from.up) * cs };
-  const b = { x: (to.col + 0.5) * cs, y: (to.row + 0.42 - to.up) * cs };
+  const a = { x: (from.col + 0.5) * cs, y: (from.row + 0.42) * cs };
+  const b = { x: (to.col + 0.5) * cs, y: (to.row + 0.42) * cs };
   const lift = cs * (0.85 + distance * 0.12);
   const control = { x: (a.x + b.x) / 2, y: Math.min(a.y, b.y) - lift };
   const width = cs * 0.62;
@@ -478,7 +478,7 @@ function flySoul(
   }
   const flight = fairy.animate(frames, { duration: ms, easing: 'cubic-bezier(0.45, 0.1, 0.5, 0.95)', fill: 'forwards' });
   spray.motes(a.x, a.y, 9, '#b79bff');
-  ring(ground, a.x, a.y + cs * 0.4, cs * 1.2, 'rgba(176, 140, 255, 0.9)', d * 2.4);
+  ring(ground, a.x, a.y + cs * 0.34, cs * 1.2, 'rgba(176, 140, 255, 0.9)', d * 2.4);
   particles?.follow(fairy, ms, 16, (x, y) => {
     particles.emit({
       kind: 'mote', color: Math.random() < 0.5 ? '#7fe3e6' : '#c4abff', x: x + rand(-0.12, 0.12) * cs, y: y + rand(0, 0.2) * cs,
@@ -503,7 +503,8 @@ function flySoul(
     ], { duration: d * 2.6, easing: 'ease-out' });
     spray.motes(b.x, b.y, 12, '#7fe3e6', 1.1);
     spray.stars(b.x, b.y, 5, ['#ffffff', '#c9b6ff'], 0.7);
-    ring(ground, b.x, b.y + cs * 0.4, cs * 1.4, 'rgba(110, 220, 224, 0.95)', d * 3);
+    // 솟은 색 벽 안이면 구멍 안에서만 번진다.
+    ring(ground, b.x, b.y + cs * 0.34, cs * (isClosedWallTile(ctx.level, ctx.level.tiles[to.row][to.col]) ? 0.72 : 1.4), 'rgba(110, 220, 224, 0.95)', d * 3);
   };
   flight.onfinish = () => land(true);
   memory.endFlight = () => land(false);
@@ -610,7 +611,7 @@ function cooling(ground: HTMLElement, row: number, col: number, cs: number, ms: 
 function celebrate(ctx: FxContext, spray: Spray, at: MotionInfo, d: number): void {
   const { layer, ground, elements, level, cellSize: cs, particles } = ctx;
   const x = (at.col + 0.5) * cs;
-  const y = (at.row + 0.5 - at.up) * cs;
+  const y = (at.row + 0.5) * cs;
   const id = level.objects[at.row][at.col]?.motionId;
   const element = id ? elements.get(id) : null;
   const beat = Math.max(d * 2.2, 280);

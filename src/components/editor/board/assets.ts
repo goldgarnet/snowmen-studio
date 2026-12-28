@@ -1,9 +1,8 @@
 // Board art (2026-12-23 redesign): sprites drawn once per object, shared by the play board,
 // the editor palette and the hub thumbnails. Textures (floors, stone, snowball skin) are
 // referenced from Grid.css.
-import type { Direction, GameObject, Tile } from '../../../types';
+import type { BodySkin, Direction, GameObject, Tile } from '../../../types';
 import { buttonKind } from '../../../utils/buttonGroups';
-import { HIGH, RIM } from './terrain';
 import crack from '../../../assets/board/crack.webp';
 import crackArmed from '../../../assets/board/crack_armed.webp';
 import crackWarm from '../../../assets/board/crack_warm.webp';
@@ -44,8 +43,8 @@ export const flakeSrc = (on: FlakePlace): string => (on === 'plate' ? ART.flakeR
 
 // 그림마다 폭/높이 비율(자른 원본 그대로). 화면 크기는 칸 비율로 정한다(bodySize).
 export const ASPECT = {
-  player: 208 / 300,
-  empty: 204 / 292,
+  player: 208 / 249,
+  empty: 204 / 241,
   crate: 257 / 260,
   tree: 238 / 320,
   laser: 287 / 260,
@@ -53,33 +52,44 @@ export const ASPECT = {
   laserDown: 230 / 260,
 } as const;
 
+/**
+ * How tall anything may be that can stand in the cell of a color wall, in cells. Everything stands in the middle of its cell, and
+ * the opening of the wall leaves 12.9 of 40 on both sides of that, up or down, with arches on it or without (terrain.ts RIM).
+ */
+export const ROOMY = 0.64;
+
 /** Width of a snowman's lower ball, in cells, by size — the same for a body with or without a soul. */
 export function bodyWidth(size: number): number {
-  return size <= 1 ? 0.43 : size === 2 ? 0.55 : 0.68;
+  return size <= 1 ? 0.36 : size === 2 ? 0.44 : 0.522;
 }
+
+/** How wide a character skin (SkinnedBody.tsx) is drawn for size 3, in cells: with its ears each is as tall as a snowman. */
+export const SKIN_WIDE: Record<BodySkin, number> = { chiikawa: 0.72, hachiware: 0.66, usagi: 0.58 };
 
 /** Diameter of a snowball, in cells. */
 export function ballWidth(size: number): number {
-  return size <= 1 ? 0.43 : 0.64;
+  return size <= 1 ? 0.38 : 0.52;
 }
 
-export const CRATE_WIDTH = 0.7;
-export const treeTall = (height: number) => (height <= 1 ? 0.84 : height === 2 ? 0.96 : 1.08);
-export const laserTall = (dir: Direction) => (dir === 'left' || dir === 'right' ? 0.66 : 0.72);
+export const CRATE_WIDTH = 0.57;
+/** A tree never moves, so in a color wall (`framed`) it simply is a smaller tree. */
+export const treeTall = (height: number, framed = false) => (height <= 1 ? 0.7 : height === 2 ? 0.79 : 0.87) * (framed ? ROOMY / 0.87 : 1);
+export const laserTall = (dir: Direction) => (dir === 'left' || dir === 'right' ? 0.61 : 0.64);
+export const laserWide = (dir: Direction) => laserTall(dir) * (dir === 'up' ? ASPECT.laserUp : dir === 'down' ? ASPECT.laserDown : ASPECT.laser);
 /** Height of a snowman over the width of its lower ball. */
 export const PLAYER_TALL = 1.022 / ASPECT.player;
 export const EMPTY_TALL = 1.003 / ASPECT.empty;
 
 /** How tall the drawing of a thing is, in cells. */
-function tallness(obj: GameObject): number {
+function tallness(obj: GameObject, framed: boolean): number {
   switch (obj.type) {
     case 'snowball': return ballWidth(obj.size);
     case 'player':
     case 'snowman':
-      if (obj.skin) return 0.735 * bodyScale('snowman', obj.size);
+      if (obj.skin) return ROOMY * bodyScale('snowman', obj.size);
       return bodyWidth(obj.size) * (obj.type === 'player' ? PLAYER_TALL : EMPTY_TALL);
     case 'block': return obj.triangleCorner ? 1 : CRATE_WIDTH / ASPECT.crate;
-    case 'tree': return treeTall(obj.treeHeight ?? 1);
+    case 'tree': return treeTall(obj.treeHeight ?? 1, framed);
     case 'laser': return laserTall(obj.laserDirection ?? 'right');
     default: return 1;
   }
@@ -89,19 +99,17 @@ function tallness(obj: GameObject): number {
  * How far the feet of a thing are above the lower edge of its cell, in cells: it stands in the
  * middle of the cell, and one that is too tall for that starts just above the edge.
  */
-export function footLine(obj: GameObject): number {
-  return Math.max(0.12, (1 - tallness(obj)) / 2);
-}
-
-/** How far a thing goes up with the color wall that rises around it, in cells: its feet end within the opening. */
-export function raiseLine(obj: GameObject): number {
-  return Math.max(HIGH, HIGH + RIM - footLine(obj) * 40) / 40;
+export function footLine(obj: GameObject, framed = false): number {
+  return Math.max(0.12, (1 - tallness(obj, framed)) / 2);
 }
 
 /** Width and height of the meltwater under a body, in cells. */
 export function puddleSize(size: number): { width: number; height: number } {
-  return size <= 1 ? { width: 0.68, height: 0.23 } : size === 2 ? { width: 0.8, height: 0.26 } : { width: 0.86, height: 0.28 };
+  return size <= 1 ? { width: 0.54, height: 0.17 } : size === 2 ? { width: 0.63, height: 0.19 } : { width: 0.7, height: 0.2 };
 }
+
+/** How far that is above the lower edge of the cell, for a body whose feet are at `foot`. */
+export const puddleLine = (foot: number, height: number): number => Math.max(0.195, foot - height * 0.35);
 
 /** How big the drawing of a body is, relative to its size-3 (snowball: size-2) drawing. */
 export function bodyScale(type: string, size: number): number {

@@ -28,7 +28,7 @@ export function impact(stage: Stage, moment: Moment): void {
 
   switch (kind) {
     case 'step':
-      spray.scuff(x, y + 0.36 * cs, back, 4);
+      spray.scuff(x, y + 0.28 * cs, back, 4);
       break;
     case 'kick':
       // 위로 찰 때 닿는 곳은 플레이어의 등 뒤다.

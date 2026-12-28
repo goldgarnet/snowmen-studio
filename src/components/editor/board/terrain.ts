@@ -22,11 +22,16 @@ const SIDES = [
  * It is this little because the top also hides the end of the cell behind it, and every cell must look the same size; that a
  * wall is high is told by its shade (WallShade.tsx).
  */
-export const HIGH = 3;
-/** How wide the stone around the opening of a color wall is, in 40ths of a cell (hollow_mask.webp). */
-export const RIM = 6.7;
-/** How far a wall stays away from an arch on its side, in % of a cell. */
+export const HIGH = 2;
+/**
+ * How wide the stone around the opening of a color wall is, in 40ths of a cell (hollow_mask.webp). The wall goes up by HIGH and
+ * what is in its cell stays where it is, so whatever may be there has to fit into RIM … 40 - RIM - HIGH (assets.ts ROOMY).
+ */
+export const RIM = 4.6;
+/** How far a stone wall stays away from an arch on its side, in % of a cell. */
 export const ROOM = 6.5;
+/** The same for a color wall, in 40ths of a cell: just enough to leave the colored line free, up or down. */
+export const MAKE_ROOM = { [T]: 2.35, [R]: 0.5, [B]: 0.5, [L]: 0.5 };
 
 export interface Surroundings {
   /** The neighbor is outside the board or removed ground. */

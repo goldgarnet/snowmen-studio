@@ -1,8 +1,9 @@
 import type { Direction, GameObject, Level, Position } from '../../../types';
-import { canMoveTo, getEdgeArchLevel, getNextPos } from '../../../engine/helpers';
+import { canMoveTo, getEdgeArchLevel, getNextPos, isClosedWallTile } from '../../../engine/helpers';
+import { wallKind } from '../../../utils/buttonGroups';
 import { TRI_DEFLECT } from '../../../engine/roll';
 import { isInBounds } from '../../../utils/level';
-import { CRATE_WIDTH, ballWidth, bodyWidth } from './assets';
+import { ASPECT, CRATE_WIDTH, ballWidth, bodyWidth, laserWide, treeTall } from './assets';
 
 // 구르던 눈덩이가 다음 틱에 무엇을 만나는지 미리 읽는다. 엔진(engine/roll.ts)은 그대로 두고 같은 규칙으로 판만 본다 —
 // 공이 멈추기 전에 알아야 실제로 닿는 데까지 굴러가서 부딪힐 수 있다. test/editor 가 엔진과 견준다.
@@ -51,15 +52,15 @@ export function surfaceAhead(level: Level, at: Position, dir: Direction, hit: Ga
 
 const cellKey = (pos: Position) => `${pos.row},${pos.col}`;
 
-/** Half the width of a thing at the height of a snowball, in cells. */
-export function halfWidth(obj: GameObject): number {
+/** Half the width of a thing at the height of a snowball, in cells. `framed`: it stands in the cell of a color wall. */
+export function halfWidth(obj: GameObject, framed = false): number {
   switch (obj.type) {
     case 'snowball': return ballWidth(obj.size) / 2;
     case 'snowman':
     case 'player': return bodyWidth(obj.size) / 2;
     case 'block': return CRATE_WIDTH / 2;
-    case 'tree': return 0.32;
-    case 'laser': return 0.4;
+    case 'tree': return (treeTall(obj.treeHeight ?? 1, framed) * ASPECT.tree) / 2;
+    case 'laser': return laserWide(obj.laserDirection ?? 'right') / 2;
     default: return 0.5;
   }
 }
@@ -70,15 +71,20 @@ export function pushRolls(playerSize: number, pushed: { type: string; size: numb
     && pushed.reduce((sum, { size }) => sum + size, 0) < playerSize;
 }
 
+/** How far a body in a closed color wall can go in any direction, in cells. */
+const SHUT_IN = 0.012;
+
 /** How far a thing can go from the middle of its cell until it touches what is there, and what that is. */
 export function touchAhead(level: Level, pos: Position, dir: Direction, self: GameObject): Pick<Meeting, 'reach' | 'hit'> {
   const border = 0.5 - halfWidth(self);
   if (!canMoveTo(level, pos, dir, self)) {
-    return { reach: Math.max(0.02, border - (getEdgeArchLevel(level, pos, dir) > 0 ? 0.07 : 0)), hit: null };
+    // Shut in by a color wall it fills the opening nearly: it only gives a start, and never lies over the wall.
+    if (isClosedWallTile(level, level.tiles[pos.row][pos.col])) return { reach: SHUT_IN, hit: null };
+    return { reach: Math.max(0.02, border - (getEdgeArchLevel(level, pos, dir) > 0 ? 0.05 : 0)), hit: null };
   }
   const to = getNextPos(pos, dir);
   const hit = level.objects[to.row]?.[to.col] ?? null;
-  return { reach: Math.max(0.02, hit ? border + 0.5 - halfWidth(hit) : border), hit };
+  return { reach: Math.max(0.02, hit ? border + 0.5 - halfWidth(hit, !!wallKind(level.tiles[to.row][to.col])) : border), hit };
 }
 
 /** The resting things in a row from `start` on; a corner wall turns the row like a mirror. */
