@@ -62,15 +62,13 @@ interface ArtProps {
   obj: GameObject;
   /** Cell side in px. */
   size: number;
-  /** Mark the body that holds the soul. */
-  ring?: boolean;
   /** This body loses a size at the end of the turn unless it leaves the sun. */
   melting?: boolean;
   /** It stands in the cell of a color wall. */
   framed?: boolean;
 }
 
-function Standing({ obj, size, ring = false, melting = obj.isMelting, framed }: ArtProps) {
+function Standing({ obj, size, melting = obj.isMelting, framed }: ArtProps) {
   const px = (cells: number) => Math.round(cells * size * 10) / 10;
   const numbers = size >= 16;
 
@@ -79,7 +77,6 @@ function Standing({ obj, size, ring = false, melting = obj.isMelting, framed }: 
       <>
         <Shadow width={bodyWidth(obj.size)} size={size} />
         {melting && <Puddle size={obj.size} foot={footLine(obj)} />}
-        {ring && <span className="obj-ring" />}
         <div className="obj-lift"><div className="obj-body">
           <SkinnedBody skin={obj.skin} size={obj.size} isPlayer={obj.type === 'player'} px={px(SKIN_WIDE[obj.skin])} />
           {melting && <Drips />}
@@ -100,7 +97,6 @@ function Standing({ obj, size, ring = false, melting = obj.isMelting, framed }: 
         <>
           <Shadow width={body * 1.12} size={size} />
           {melting && <Puddle size={obj.size} foot={footLine(obj)} />}
-          {ring && isPlayer && <span className="obj-ring" />}
           <div className="obj-lift"><div className="obj-body">
             <img className="obj-img" src={isPlayer ? ART.player : ART.empty} alt="" draggable={false}
               style={{ width: px(body * (isPlayer ? 1.022 : 1.003)), height: px(body * (isPlayer ? PLAYER_TALL : EMPTY_TALL)) }} />

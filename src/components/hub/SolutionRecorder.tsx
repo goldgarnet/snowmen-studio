@@ -329,7 +329,7 @@ export default function SolutionRecorder({
             onPointerDown={handleTouchStart}
             onPointerUp={handleTouchEnd}
             onPointerCancel={cancelTouch}>
-            <Grid level={state.level} highlightPlayer tickMs={playback.tickMs} fxCue={fxCue} fxEnabled={animationEnabled} />
+            <Grid level={state.level} tickMs={playback.tickMs} fxCue={fxCue} fxEnabled={animationEnabled} />
           </div>
 
           <div className="sim-touch-pad">

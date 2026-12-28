@@ -30,7 +30,6 @@ interface GridProps {
   onEdgeErase?: (row: number, col: number, side: 'top' | 'left') => void;
   onGridMouseLeave?: (row: number, col: number) => void;
   edgeMode?: boolean;
-  highlightPlayer?: boolean;
   // Read-only, cropped miniature render (used for map thumbnails). Disables all
   // interaction, fills the frame (no reserved margin), and allows tiny cells.
   thumbnail?: boolean;
@@ -168,8 +167,8 @@ const GridCell = memo(function GridCell({
 // One element per object for as long as the object lives (its motionId is the React key), so
 // a melt carries on while the object changes cells. While it moves, an animation of the whole
 // turn holds its transform (board/conductor.ts); this one is where it rests.
-const BoardObject = memo(function BoardObject({ id, obj, row, col, cellSize, ring, melting, wedge, tunnel, framed }: {
-  id: string; obj: GameObject; row: number; col: number; cellSize: number; ring: boolean; melting: boolean;
+const BoardObject = memo(function BoardObject({ id, obj, row, col, cellSize, melting, wedge, tunnel, framed }: {
+  id: string; obj: GameObject; row: number; col: number; cellSize: number; melting: boolean;
   /** Corner wall in the same cell: the body stands a little aside, so its number stays readable. */
   wedge?: TriangleCorner;
   /** Behind the front wall of a sideways tunnel. */
@@ -180,13 +179,13 @@ const BoardObject = memo(function BoardObject({ id, obj, row, col, cellSize, rin
   return (
     <div className={`object obj-${obj.type} size-${obj.size} ${melting ? 'melting' : ''}`} data-motion-id={id}
       style={{ '--col': col, '--row': row, transform: `translate(${col * cellSize}px, ${row * cellSize}px)`, zIndex: rowZ(row, 2) } as CSSProperties}>
-      <ObjectArt obj={obj} size={cellSize} ring={ring} melting={melting} framed={framed}
+      <ObjectArt obj={obj} size={cellSize} melting={melting} framed={framed}
         seat={wedge ? `by-wedge-${wedge}` : tunnel ? 'in-tunnel' : ''} />
     </div>
   );
 }, (prev, next) => (
   prev.id === next.id && prev.row === next.row && prev.col === next.col && prev.cellSize === next.cellSize &&
-  prev.ring === next.ring && prev.melting === next.melting && prev.wedge === next.wedge && prev.tunnel === next.tunnel && prev.framed === next.framed &&
+  prev.melting === next.melting && prev.wedge === next.wedge && prev.tunnel === next.tunnel && prev.framed === next.framed &&
   shallowEqualRecord(prev.obj, next.obj)
 ));
 
@@ -226,7 +225,7 @@ function Region({ keys, size, className }: { keys: Set<string>; size: number; cl
 }
 
 export default function Grid({
-  level, onCellClick, onCellDrag, onCellErase, onEdgeClick, onEdgePaint, onEdgeErase, onBackgroundClick, edgeMode, highlightPlayer,
+  level, onCellClick, onCellDrag, onCellErase, onEdgeClick, onEdgePaint, onEdgeErase, onBackgroundClick, edgeMode,
   thumbnail, selectedCells, previewSelectionCells, warningCells, moveGhost, onGridMouseLeave,
   fxCue = null, fxEnabled = false, tickMs = TICK_MS,
 }: GridProps) {
@@ -541,7 +540,7 @@ export default function Grid({
             const tile = level.tiles[row][col];
             return (
               <BoardObject key={id} id={id} obj={obj} row={row} col={col} cellSize={cellSize}
-                ring={!!highlightPlayer && obj.type === 'player'} melting={!thumbnail && losesSize(obj, tile)} wedge={tile.triangle}
+                melting={!thumbnail && losesSize(obj, tile)} wedge={tile.triangle}
                 tunnel={tile.isColumnArch} framed={!!wallKind(tile)} />
             );
           })}

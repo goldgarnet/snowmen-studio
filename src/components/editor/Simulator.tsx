@@ -239,7 +239,6 @@ export default function Simulator({ gameState, setGameState, onBack, backLabel =
           onPointerCancel={cancelTouch}>
           <Grid
             level={gameState.level}
-            highlightPlayer
             tickMs={playback.tickMs}
             fxCue={fxCue}
             fxEnabled={animationEnabled}

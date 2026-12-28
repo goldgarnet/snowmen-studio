@@ -403,17 +403,6 @@
   -webkit-text-stroke: calc(var(--cs) * 0.05) #17503f;
   paint-order: stroke fill;
 }
-.obj-ring {
-  position: absolute;
-  left: 14%;
-  right: 14%;
-  bottom: max(19.5%, var(--foot) * 100% - 3%);
-  height: 22%;
-  border-radius: 50%;
-  border: max(1.5px, calc(var(--cs) * 0.034)) solid rgba(24, 188, 190, 0.85);
-  background: radial-gradient(closest-side, rgba(70, 224, 224, 0.1), rgba(70, 224, 224, 0.42));
-  box-sizing: border-box;
-}
 
 .ball { position: relative; border-radius: 50%; overflow: hidden; }
 .ball-skin, .ball-shade { position: absolute; inset: 0; border-radius: 50%; }
@@ -500,7 +489,6 @@
 
 .lively .obj-seat { transition: translate 0.15s ease-out; }
 .lively .obj-player .obj-img { animation: breathe 2.8s ease-in-out infinite; }
-.lively .obj-ring { animation: ring-pulse 2.8s ease-in-out infinite; }
 .lively .is-active .goal-glow, .editable .is-active .goal-glow { animation: goal-pulse 2.4s ease-in-out infinite; }
 .lively .goal-on { animation: goal-sway 4.8s ease-in-out infinite; }
 .lively .art-soul img { animation: soul-turn 14s linear infinite; }
@@ -536,7 +524,6 @@
 .twinkle.b { right: 16%; top: 38%; }
 
 @keyframes breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.016, 0.972); } }
-@keyframes ring-pulse { 0%, 100% { opacity: 0.75; } 50% { opacity: 1; } }
 @keyframes goal-pulse { 0%, 100% { opacity: 0.55; transform: scale(0.94); } 50% { opacity: 1; transform: scale(1.06); } }
 @keyframes goal-sway { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
 @keyframes soul-turn { to { transform: rotate(-360deg); } }
@@ -619,7 +606,7 @@
 .fx-ground { position: absolute; z-index: 0; width: var(--cs); height: var(--cs); }
 /* Meltwater on the ground, and the outer snow of a body running down as water. */
 .fx-pool { position: absolute; z-index: 6; }
-.is-meltwater .obj-num, .is-meltwater .melt-wet, .is-meltwater .melt-drips, .is-meltwater .melt-puddle, .is-meltwater .obj-shadow, .is-meltwater .obj-ring { display: none !important; }
+.is-meltwater .obj-num, .is-meltwater .melt-wet, .is-meltwater .melt-drips, .is-meltwater .melt-puddle, .is-meltwater .obj-shadow { display: none !important; }
 .is-meltwater .obj-img, .is-meltwater .ball { animation: none !important; filter: brightness(0.7) sepia(1) hue-rotate(169deg) saturate(2.5) !important; }
 /* A snowflake on its way into the body that eats it. */
 .fx-flake { position: absolute; left: 0; top: 0; z-index: 440; width: var(--cs); height: var(--cs); }
@@ -639,6 +626,5 @@
 .grid-fx-layer { position: absolute; inset: 0; pointer-events: none; z-index: 500; }
 .grid-fx-canvas { position: absolute; pointer-events: none; z-index: 501; }
 .fx-fairy { position: absolute; left: 0; top: 0; z-index: 400; filter: drop-shadow(0 0 calc(var(--cs) * 0.1) rgba(160, 230, 255, 0.95)); }
-.is-ghost .obj-ring { display: none; }
 /* 잔상으로 옮겨 붙을 때 물웅덩이가 처음부터 다시 퍼지지 않게. */
 .is-ghost .melt-puddle { animation: none !important; }

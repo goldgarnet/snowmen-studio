@@ -211,7 +211,6 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
           <div className="sim-grid-area">
             <Grid
               level={frameLevel ?? state.level}
-              highlightPlayer
               tickMs={playback.tickMs}
               fxCue={fxCue}
               fxEnabled={animationEnabled}

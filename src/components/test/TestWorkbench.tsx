@@ -167,7 +167,7 @@ export default function TestWorkbench() {
                   <span className={`test-phase test-phase-${frameTone(currentFrame.phase)}`}>{currentFrame.phase}</span>
                 </div>
                 <div className="test-board-shell">
-                  <Grid level={currentFrame.level} highlightPlayer />
+                  <Grid level={currentFrame.level} />
                 </div>
                 <div className="test-board-caption">{countObjects(currentFrame.level)}</div>
               </div>
