@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTheme } from '../../context/ThemeContext';
 import { setBoardLook, useBoardLook } from '../../lib/boardLook';
 import { useEscapeKey } from '../../lib/useEscapeKey';
@@ -20,7 +20,7 @@ function Choice<T extends string>({ name, value, options, onChange }: {
 }
 
 /** 상단의 설정 버튼과 그 메뉴 — 화면 밝기와 판을 그리는 방식. 모두 이 브라우저에만 기억한다. */
-export default function SettingsMenu() {
+export default function SettingsMenu({ children }: { children?: ReactNode }) {
   const { theme, toggle } = useTheme();
   const look = useBoardLook();
   const [open, setOpen] = useState(false);
@@ -52,6 +52,7 @@ export default function SettingsMenu() {
             options={[{ value: 'light', label: '라이트' }, { value: 'dark', label: '다크' }]} />
           <Choice name="판 그림" value={look} onChange={setBoardLook}
             options={[{ value: 'art', label: '그림' }, { value: 'classic', label: '도형' }]} />
+          {children}
         </div>
       )}
     </div>

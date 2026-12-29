@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { clearLayer, closeLayer, flashAfterNav, pushLayer, useFlashAfterNav, useLayer, useNavFrom } from '../../lib/nav';
 import { isHubFolderUrl, patchCachedMap, removeCachedMap } from '../../lib/hubState';
+import { copyText } from '../../lib/copyText';
 import { useAuth } from '../../context/AuthContext';
 import type { MapRow, SolutionRow } from '../../api/types';
 import { STATUS_LABEL } from '../../api/types';
@@ -34,23 +35,6 @@ interface MapDetailProps {
 function fullDate(iso: string): string {
   const d = new Date(iso);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-async function copyText(text: string): Promise<void> {
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text);
-    return;
-  }
-
-  const textarea = document.createElement('textarea');
-  textarea.value = text;
-  textarea.style.position = 'fixed';
-  textarea.style.opacity = '0';
-  document.body.append(textarea);
-  textarea.select();
-  const copied = document.execCommand('copy');
-  textarea.remove();
-  if (!copied) throw new Error('클립보드에 복사할 수 없습니다.');
 }
 
 export default function MapDetail({

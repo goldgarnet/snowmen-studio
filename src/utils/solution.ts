@@ -34,6 +34,20 @@ export function decodeSolution(str: string): SolutionMove[] | null {
   return moves;
 }
 
+/**
+ * 사람이 붙여넣은 움직임 코드를 읽는다. 저장된 풀이와 같은 글자(U D L R W M)이고, 소문자 · 빈칸 · 줄바꿈은 봐준다.
+ * 모르는 글자가 있으면 `bad` 에 그 글자와 (빈칸을 뺀) 몇 번째인지를 담는다.
+ */
+export function parseMoveCode(text: string): { moves: SolutionMove[]; bad: { char: string; at: number } | null } {
+  const moves: SolutionMove[] = [];
+  for (const char of text.replace(/\s+/g, '')) {
+    const move = CHAR_TO_MOVE[char.toUpperCase()];
+    if (!move) return { moves: [], bad: { char, at: moves.length + 1 } };
+    moves.push(move);
+  }
+  return { moves, bad: null };
+}
+
 export interface StepState {
   level: Level;
   status: GameStatus;

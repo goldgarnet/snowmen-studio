@@ -10,10 +10,11 @@ import {
 } from '../../utils/solution';
 import Grid from '../editor/Grid';
 import PlayIcon from '../editor/PlayIcon';
+import PlayOptions from '../editor/PlayOptions';
 import { makeFxCue, type GridFxCue } from '../editor/gridFx';
 import { atOnce, playbackOf, useTurnPlayback } from '../editor/useTurnPlayback';
 import type { Level } from '../../types';
-import { ANIMATION_SPEED_STEP, MAX_ANIMATION_SPEED, MIN_ANIMATION_SPEED, TICK_MS } from '../../utils/animation';
+import { TICK_MS } from '../../utils/animation';
 import { loadAnimationPrefs, saveAnimationPrefs } from '../editor/playPrefs';
 import '../editor/Simulator.css';
 import '../editor/PlayView.css';
@@ -151,33 +152,15 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
         <div className="sim-topbar">
           <button className="btn btn-ghost sim-back" onClick={onClose}>← 상세로</button>
           <span className="sim-title">풀이 보기 · {title || '플레이'}</span>
-          <div className="sim-controls">
-            <span className="sim-info">
-              {step}/{total} 스텝{lastMove ? ` · ${MOVE_LABEL[lastMove]}` : ''}
-              {state.status === 'cleared' && !frameLevel && ' · ✅ 클리어'}
-            </span>
-            <label className={`sim-animation-toggle ${animationEnabled ? 'is-on' : ''}`}>
-              <input type="checkbox" checked={animationEnabled} onChange={(event) => handleAnimationToggle(event.target.checked)} />
-              <span>이동 애니메이션</span>
-            </label>
-            {animationEnabled && (
-              <label className="sim-animation-speed">
-                <span>애니메이션 속도</span>
-                <input
-                  type="range"
-                  min={MIN_ANIMATION_SPEED}
-                  max={MAX_ANIMATION_SPEED}
-                  step={ANIMATION_SPEED_STEP}
-                  value={animationSpeed}
-                  onChange={(event) => setAnimationSpeed(Number(event.target.value))}
-                  aria-label="이동 애니메이션 속도"
-                />
-                <output>{animationSpeed.toFixed(2).replace(/\.00$/, '')}배</output>
-              </label>
-            )}
-            <button onClick={goFirst} disabled={step === 0}><PlayIcon name="first" size={15} /> 처음</button>
-            <button onClick={goPrev} disabled={step === 0}><PlayIcon name="prev" size={15} /> 이전</button>
-            <button className="btn btn-primary" onClick={() => setAuto((a) => !a)} disabled={atEnd}>
+          <span className="sim-info">
+            {step}/{total} 스텝{lastMove && <span className="sim-wide-only"> · {MOVE_LABEL[lastMove]}</span>}
+            {state.status === 'cleared' && !frameLevel && <span className="sim-wide-only"> · ✅ 클리어</span>}
+          </span>
+          <PlayOptions animationEnabled={animationEnabled} onAnimationToggle={handleAnimationToggle}
+            animationSpeed={animationSpeed} onAnimationSpeed={setAnimationSpeed} speedLabel="애니메이션 속도">
+            <button className="sim-wide-only" onClick={goFirst} disabled={step === 0}><PlayIcon name="first" size={15} /> 처음</button>
+            <button className="sim-wide-only" onClick={goPrev} disabled={step === 0}><PlayIcon name="prev" size={15} /> 이전</button>
+            <button className="btn btn-primary sim-wide-only" onClick={() => setAuto((a) => !a)} disabled={atEnd}>
               <PlayIcon name={auto ? 'pause' : 'play'} size={15} /> {auto ? '정지' : '자동재생'}
             </button>
             <label
@@ -185,7 +168,7 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
               title="자동재생 속도 — 드래그하거나 마우스 휠로 조절"
               onWheel={(e) => setSpeed((v) => Math.min(MAX_SPEED, Math.max(MIN_SPEED, v + (e.deltaY < 0 ? 1 : -1))))}
             >
-              속도
+              자동재생 속도
               <input
                 type="range"
                 min={MIN_SPEED}
@@ -196,15 +179,18 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
               />
               <span className="sol-speed-val">{speed}칸/초</span>
             </label>
-            <button onClick={goNext} disabled={atEnd}>다음 <PlayIcon name="next" size={15} /></button>
-            <button onClick={goLast} disabled={atEnd}>끝 <PlayIcon name="last" size={15} /></button>
-          </div>
+            <button className="sim-wide-only" onClick={goNext} disabled={atEnd}>다음 <PlayIcon name="next" size={15} /></button>
+            <button className="sim-wide-only" onClick={goLast} disabled={atEnd}>끝 <PlayIcon name="last" size={15} /></button>
+          </PlayOptions>
         </div>
 
         <div className={`sim-notice ${atEnd && state.status === 'cleared' && !frameLevel ? 'is-cleared' : ''}`}>
-          {atEnd
+          <span>{atEnd
             ? (state.status === 'cleared' ? '✅ 풀이 끝 — 맵을 클리어했습니다.' : '풀이 끝 지점입니다.')
-            : '등록된 풀이입니다. 스텝을 넘기며 확인하세요. (←/→, Space=재생)'}
+            : <>
+              <span className="sim-wide-only">등록된 풀이입니다. 스텝을 넘기며 확인하세요. (←/→, Space=재생)</span>
+              <span className="sim-narrow-only">{lastMove ? MOVE_LABEL[lastMove] : '등록된 풀이입니다.'}</span>
+            </>}</span>
         </div>
 
         <div className="sim-body">
@@ -215,6 +201,17 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
               fxCue={fxCue}
               fxEnabled={animationEnabled}
             />
+          </div>
+          <div className="sim-touch-pad sim-narrow-only">
+            <div className="dpad-aux">
+              <button onClick={goFirst} disabled={step === 0} aria-label="처음"><PlayIcon name="first" size={20} /></button>
+              <button onClick={goPrev} disabled={step === 0} aria-label="이전"><PlayIcon name="prev" size={20} /></button>
+              <button className="btn-primary" onClick={() => setAuto((a) => !a)} disabled={atEnd} aria-label={auto ? '정지' : '자동재생'}>
+                <PlayIcon name={auto ? 'pause' : 'play'} size={20} />
+              </button>
+              <button onClick={goNext} disabled={atEnd} aria-label="다음"><PlayIcon name="next" size={20} /></button>
+              <button onClick={goLast} disabled={atEnd} aria-label="끝"><PlayIcon name="last" size={20} /></button>
+            </div>
           </div>
         </div>
       </div>

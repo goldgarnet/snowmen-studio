@@ -55,7 +55,7 @@
 .topnav-tabs button:hover:not(.active) { color: var(--text); background: rgba(120, 150, 190, 0.12); }
 .topnav-tabs button.active { background: var(--accent); color: #fff; font-weight: 700; box-shadow: var(--shadow-accent); }
 
-.topnav-user { display: flex; align-items: center; gap: 10px; }
+.topnav-user { display: flex; align-items: center; gap: 10px; white-space: nowrap; }
 .topnav-settings { position: relative; flex-shrink: 0; }
 .topnav-settings-button {
   width: 34px;
@@ -101,6 +101,22 @@
 }
 .topnav-setting-options button:hover:not(.active) { color: var(--text); }
 .topnav-setting-options button.active { background: var(--accent); color: #fff; font-weight: 700; }
+.topnav-settings-more { display: none; }
+.topnav-settings-more button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.topnav-settings-more button span { color: var(--text-faint); font-size: 12px; }
 .topnav-username { font-size: 13px; color: var(--text-dim); font-weight: 600; }
 
 /* 탭이 넷이라 좁아지면: 먼저 'Snowmen Studio' 글자를 숨기고, 그래도 모자란 폭은 탭 줄만 양보한다
@@ -119,8 +135,10 @@
 }
 
 @media (max-width: 640px) {
-  .topnav { padding: 0 14px; gap: 10px; }
-  .topnav-username { display: none; }
+  .topnav { height: 52px; padding: 0 12px; gap: 10px; }
+  .topnav-username,
+  .topnav-wide-only { display: none; }
+  .topnav-settings-more { display: block; padding-top: 6px; border-top: 1px solid var(--line); }
   .topnav-tabs { margin: 0 auto; }
   .topnav-tabs button { padding: 0 10px; font-size: 13px; }
 }

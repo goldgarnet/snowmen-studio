@@ -33,7 +33,7 @@ const { planTurn } = require('../../src/components/editor/board/score.ts');
 const terrain = require('../../src/components/editor/board/terrain.ts');
 const { isPosed, motionAt } = require('../../src/components/editor/board/track.ts');
 const { TurnQueue, atOnce, playbackOf } = require('../../src/components/editor/useTurnPlayback.ts');
-const { advanceSolutionState, createSolutionState } = require('../../src/utils/solution.ts');
+const { advanceSolutionState, createSolutionState, encodeSolution, parseMoveCode } = require('../../src/utils/solution.ts');
 
 const OPTIONS = {
   treeHeight: 1, laserDirection: 'right', mass: 1, corner: 'tl', color: { and: 0, or: 1 }, baseGround: null,
@@ -841,6 +841,14 @@ test('솟은 색 벽에 갇힌 몸은 막힌 쪽으로 밀어도 벽 위로 올�
   Object.assign(level.tiles[1][1], { isYellowWall: true });
   level.objects[1][1] = { type: 'player', size: 3, isMelting: false, createdAt: 0 };
   for (const dir of ['up', 'down', 'left', 'right']) assert.ok(touchAhead(level, { row: 1, col: 1 }, dir, level.objects[1][1]).reach <= 0.02, dir);
+});
+
+test('움직임 코드: 저장된 풀이와 같은 글자만 읽고, 소문자 · 빈칸 · 줄바꿈은 봐준다', () => {
+  const read = parseMoveCode(' ud lr\nWm ');
+  assert.equal(read.bad, null);
+  assert.equal(encodeSolution(read.moves), 'UDLRWM');
+  assert.deepEqual(parseMoveCode('  \n'), { moves: [], bad: null });
+  assert.deepEqual(parseMoveCode('UD LS R'), { moves: [], bad: { char: 'S', at: 4 } });
 });
 
 test('굴러온 공에 맞은 공은 뒤에 선 작은 눈사람에게까지 밀린다(크기가 바뀌어도)', () => {

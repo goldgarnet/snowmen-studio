@@ -452,7 +452,14 @@ button.clear-chip:focus-visible { outline: 2px solid var(--accent); outline-offs
 }
 @media (max-width: 520px) {
   .upload-grid { grid-template-columns: 1fr; }
-  .hub-head-right { width: 100%; justify-content: space-between; }
+  .hub { padding: 20px 16px 48px; }
+  .hub-head { margin-bottom: 16px; }
+  .hub-title { font-size: 24px; }
+  .hub-head-right { width: 100%; justify-content: space-between; gap: 14px; }
+  .hub-head-actions { width: 100%; gap: 8px; }
+  .hub-head-actions .btn { flex: 1 1 auto; padding: 0 8px; font-size: 12.5px; white-space: nowrap; }
+  .hub-search { max-width: none; }
+  .hub-filter-sep { display: none; }
 }
 
 /* ── 게임에 넣기 (레벨 JSON) ──────────────────────────────────────────────────
@@ -464,6 +471,11 @@ button.clear-chip:focus-visible { outline: 2px solid var(--accent); outline-offs
   display: grid; grid-template-columns: 2fr 1fr; gap: 8px;
 }
 .detail-export-btns .btn { height: 40px; font-size: 13px; font-weight: 700; }
+@media (max-width: 520px) {
+  .detail-export-btns { grid-template-columns: 1fr 1fr; }
+  .detail-export-btns .btn { padding: 0 8px; white-space: nowrap; }
+  .detail-export-btns .btn:first-child { grid-column: 1 / -1; }
+}
 
 .export-modal { max-width: 620px; width: 100%; }
 .export-row {

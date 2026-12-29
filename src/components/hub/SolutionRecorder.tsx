@@ -12,9 +12,10 @@ import {
 } from '../../utils/solution';
 import { soulChangedBody } from '../../utils/level';
 import Grid from '../editor/Grid';
+import MoveCodeModal from '../editor/MoveCodeModal';
 import PlayIcon from '../editor/PlayIcon';
+import PlayOptions from '../editor/PlayOptions';
 import { makeFxCue, type GridFxCue } from '../editor/gridFx';
-import { ANIMATION_SPEED_STEP, MAX_ANIMATION_SPEED, MIN_ANIMATION_SPEED } from '../../utils/animation';
 import { atOnce, playbackOf, useTurnPlayback } from '../editor/useTurnPlayback';
 import { useHeldInput, playKeyCommand, type CommandOutcome, type PlayCommand } from '../editor/useHeldInput';
 import { loadAnimationPrefs, saveAnimationPrefs } from '../editor/playPrefs';
@@ -45,6 +46,10 @@ interface TouchStart {
   y: number;
   at: number;
 }
+
+// 붙여넣은 움직임을 재생할 때: 화면이 앞 수를 다 보였는지 보는 간격, 연출 없이 바로 보이는 수 사이의 간격.
+const REPLAY_WATCH_MS = 4;
+const REPLAY_STILL_MS = 140;
 
 function createRecordingState(startLevel: NonNullable<ReturnType<typeof gameStateFromCode>>['level'], moves: SolutionMove[]): RecordingState {
   const states: StepState[] = [createSolutionState(startLevel)];
@@ -79,6 +84,10 @@ export default function SolutionRecorder({
   const [fxCue, setFxCue] = useState<GridFxCue | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [moveCodeOpen, setMoveCodeOpen] = useState(false);
+  // 재생하고 있는 움직임 코드. 재생 중에 직접 움직이면 거기서 멈추고 이어서 둔다.
+  const [replay, setReplay] = useState<SolutionMove[] | null>(null);
+  const [replayNote, setReplayNote] = useState<string | null>(null);
   const touchStartRef = useRef<TouchStart | null>(null);
   const lastTapRef = useRef<{ x: number; y: number; at: number } | null>(null);
 
@@ -120,7 +129,7 @@ export default function SolutionRecorder({
   const savingRef = useRef(saving);
   useEffect(() => { savingRef.current = saving; }, [saving]);
 
-  const dispatch = useCallback((cmd: PlayCommand): CommandOutcome => {
+  const apply = useCallback((cmd: PlayCommand): CommandOutcome => {
     const STOP: CommandOutcome = { repeat: false };
     if (savingRef.current) return STOP;
     const rec = recordingRef.current;
@@ -160,8 +169,41 @@ export default function SolutionRecorder({
     return { repeat: !blocked && nextState.status === 'playing' && !soulChangedBody(current.level, nextState.level) };
   }, [animationEnabled, cancelPlayback, enqueue, setRec, show, soulEnabled]);
 
+  /** 사람이 낸 명령. */
+  const dispatch = useCallback((cmd: PlayCommand): CommandOutcome => {
+    setReplay(null);
+    setReplayNote(null);
+    return apply(cmd);
+  }, [apply]);
+
+  const applyRef = useRef(apply);
+  useEffect(() => { applyRef.current = apply; }, [apply]);
+  const { pending } = playback;
+  useEffect(() => {
+    if (!replay) return;
+    let next = 0;
+    let timer = 0;
+    const tick = () => {
+      if (pending() > 0) {
+        timer = window.setTimeout(tick, REPLAY_WATCH_MS);
+        return;
+      }
+      const over = recordingRef.current.states.at(-1)?.status !== 'playing';
+      if (over || next >= replay.length) {
+        if (next < replay.length) setReplayNote(`코드의 남은 ${replay.length - next}개는 쓰지 않았어요.`);
+        setReplay(null);
+        return;
+      }
+      applyRef.current(replay[next]);
+      next += 1;
+      timer = window.setTimeout(tick, pending() > 0 ? REPLAY_WATCH_MS : REPLAY_STILL_MS);
+    };
+    timer = window.setTimeout(tick, REPLAY_STILL_MS);
+    return () => window.clearTimeout(timer);
+  }, [pending, replay]);
+
   const input = useHeldInput({
-    enabled: !!startLevel,
+    enabled: !!startLevel && !moveCodeOpen,
     dispatch,
     pending: playback.pending,
     repeatGapMs: () => (animationEnabled ? 0 : 140),
@@ -181,6 +223,24 @@ export default function SolutionRecorder({
     onClick: (event: ReactMouseEvent<HTMLButtonElement>) => { if (event.detail === 0) dispatch(cmd); },
   });
 
+  const openMoveCode = () => {
+    input.releaseAll();
+    setReplay(null);
+    setMoveCodeOpen(true);
+  };
+
+  const playMoveCode = (code: SolutionMove[]) => {
+    if (!startLevel) return;
+    const next = createRecordingState(startLevel, []);
+    setMoveCodeOpen(false);
+    setError(null);
+    setReplayNote(null);
+    setRec(next);
+    cancelPlayback();
+    show(next.states[0], null);
+    setReplay(code);
+  };
+
   const saveCheckpoint = () => {
     if (recordedState?.status !== 'playing' || saving) return;
     const next = { moves, turnCount: recordedState.turnCount };
@@ -198,6 +258,8 @@ export default function SolutionRecorder({
       return;
     }
     input.releaseAll();
+    setReplay(null);
+    setReplayNote(null);
     touchStartRef.current = null;
     lastTapRef.current = null;
     setRec(next);
@@ -272,29 +334,11 @@ export default function SolutionRecorder({
         <div className="sim-topbar">
           <button className="btn btn-ghost sim-back" onClick={onCancel} disabled={saving}>← {backLabel}</button>
           <span className="sim-title">{heading}</span>
-          <div className="sim-controls">
-            <span className="sim-info">턴 {state.turnCount} · 입력 {moves.length}</span>
-            <label className={`sim-animation-toggle ${animationEnabled ? 'is-on' : ''}`}>
-              <input type="checkbox" checked={animationEnabled} onChange={(event) => handleAnimationToggle(event.target.checked)} />
-              <span>이동 애니메이션</span>
-            </label>
-            {animationEnabled && (
-              <label className="sim-animation-speed">
-                <span>속도</span>
-                <input
-                  type="range"
-                  min={MIN_ANIMATION_SPEED}
-                  max={MAX_ANIMATION_SPEED}
-                  step={ANIMATION_SPEED_STEP}
-                  value={animationSpeed}
-                  onChange={(event) => setAnimationSpeed(Number(event.target.value))}
-                  aria-label="이동 애니메이션 속도"
-                />
-                <output>{animationSpeed.toFixed(2).replace(/\.00$/, '')}배</output>
-              </label>
-            )}
-            <button {...holdButton('undo')} disabled={moves.length === 0 || saving}>되돌리기 (Z)</button>
-            <button onClick={() => dispatch('reset')} disabled={moves.length === 0 || saving}>초기화 (R)</button>
+          <span className="sim-info">턴 {state.turnCount}<span className="sim-wide-only"> · 입력 {moves.length}</span></span>
+          <PlayOptions animationEnabled={animationEnabled} onAnimationToggle={handleAnimationToggle}
+            animationSpeed={animationSpeed} onAnimationSpeed={setAnimationSpeed}>
+            <button className="sim-wide-only" {...holdButton('undo')} disabled={moves.length === 0 || saving}>되돌리기 (Z)</button>
+            <button className="sim-wide-only" onClick={() => dispatch('reset')} disabled={moves.length === 0 || saving}>초기화 (R)</button>
             <button onClick={saveCheckpoint} disabled={disabled}>
               {checkpoint ? '세이브포인트 덮어쓰기' : '세이브포인트 저장'}
             </button>
@@ -303,22 +347,31 @@ export default function SolutionRecorder({
                 턴 {checkpoint.turnCount}부터 이어하기
               </button>
             )}
-            <button className={`btn btn-primary ${cleared ? 'is-calling' : ''}`} onClick={save} disabled={!cleared || saving}>
+            <button onClick={openMoveCode} disabled={saving}>움직임 코드</button>
+            <button className={`btn btn-primary sim-wide-only ${cleared ? 'is-calling' : ''}`} onClick={save} disabled={!cleared || saving}>
               {saving ? '등록 중…' : '풀이 등록'}
             </button>
-          </div>
+          </PlayOptions>
         </div>
 
         <div key={state.status} className={`sim-notice ${cleared ? 'is-cleared' : state.status === 'gameover' ? 'is-over' : ''} ${animationEnabled && !playing ? 'is-fresh' : ''}`}>
-          {recordedState?.infiniteLoop && '♾️ 무한 루프! 눈덩이가 끝없이 돌다가 멈췄습니다. · '}
-          {cleared
-            ? `🎉 클리어! ${state.turnCount}턴 · “풀이 등록”을 누르면 이 플레이가 저장됩니다.`
-            : state.status === 'gameover'
-              ? checkpoint
-                ? '💀 게임 오버 — 세이브포인트부터 이어할 수 있어요.'
-                : '💀 게임 오버 — 되돌리기(Z)나 초기화(R)로 다시 시도하세요.'
-              : '맵을 플레이하세요. 클리어하면 이 플레이를 풀이로 등록할 수 있어요.'}
-          {soulEnabled && ' · 🌀 영혼 이동(M) 사용 가능'}
+          <span>
+            {recordedState?.infiniteLoop && '♾️ 무한 루프! 눈덩이가 끝없이 돌다가 멈췄습니다. · '}
+            {cleared
+              ? <>🎉 클리어! {state.turnCount}턴<span className="sim-wide-only"> · “풀이 등록”을 누르면 이 플레이가 저장됩니다.</span></>
+              : state.status === 'gameover'
+                ? checkpoint
+                  ? '💀 게임 오버 — 세이브포인트부터 이어할 수 있어요.'
+                  : <>💀 게임 오버 — 되돌리기<span className="sim-wide-only">(Z)</span>나 초기화<span className="sim-wide-only">(R)</span>로 다시 시도하세요.</>
+                : replay
+                  ? <>움직임 코드 재생 중 · {moves.length}/{replay.length} <button className="sim-stop" onClick={() => setReplay(null)}>멈추기</button></>
+                  : <>
+                    <span className="sim-wide-only">맵을 플레이하세요. 클리어하면 이 플레이를 풀이로 등록할 수 있어요.</span>
+                    <span className="sim-narrow-only">밀어서 이동 · 두 번 탭하면 대기</span>
+                  </>}
+            {replayNote && !playing && ` · ${replayNote}`}
+            {soulEnabled && <span className="sim-wide-only"> · 🌀 영혼 이동(M) 사용 가능</span>}
+          </span>
         </div>
 
         {error && <div className="play-view-error" role="alert" style={{ padding: '8px 22px' }}>{error}</div>}
@@ -333,7 +386,6 @@ export default function SolutionRecorder({
           </div>
 
           <div className="sim-touch-pad">
-            <p className="sim-swipe-hint">스와이프하여 이동 · 두 번 탭하여 대기 · 버튼은 누르고 있으면 계속 갑니다</p>
             <div className="dpad">
               <button className="dpad-btn dpad-up" {...holdButton('up')} disabled={disabled} aria-label="위"><PlayIcon name="up" size={26} /></button>
               <button className="dpad-btn dpad-left" {...holdButton('left')} disabled={disabled} aria-label="왼쪽"><PlayIcon name="left" size={26} /></button>
@@ -343,14 +395,20 @@ export default function SolutionRecorder({
             </div>
             <div className="dpad-aux">
               {soulEnabled && (
-                <button onClick={() => dispatch('soul')} disabled={disabled}><PlayIcon name="soul" size={16} /> 영혼 이동 (M)</button>
+                <button onClick={() => dispatch('soul')} disabled={disabled}><PlayIcon name="soul" size={16} /> 영혼 이동<span className="sim-wide-only"> (M)</span></button>
               )}
               <button {...holdButton('undo')} disabled={moves.length === 0 || saving}><PlayIcon name="undo" size={16} /> 되돌리기</button>
               <button onClick={() => dispatch('reset')} disabled={moves.length === 0 || saving}><PlayIcon name="reset" size={16} /> 초기화</button>
+              {cleared && (
+                <button className="sim-narrow-only btn-primary" onClick={save} disabled={saving}>{saving ? '등록 중…' : '풀이 등록'}</button>
+              )}
             </div>
           </div>
         </div>
       </div>
+      {moveCodeOpen && (
+        <MoveCodeModal moves={moves} soulEnabled={soulEnabled} onPlay={playMoveCode} onClose={() => setMoveCodeOpen(false)} />
+      )}
     </div>
   );
 }

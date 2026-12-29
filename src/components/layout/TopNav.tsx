@@ -22,6 +22,9 @@ export default function TopNav({ tab, setTab, userName, onLogout, actions }: Top
     nav.querySelector('button.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [tab]);
 
+  const otherSide = tab === 'design' ? '게임 제작으로' : '디자인으로';
+  const switchSide = () => setTab(tab === 'design' ? 'hub' : 'design');
+
   return (
     <header className="topnav">
       <div className="topnav-brand">
@@ -45,12 +48,16 @@ export default function TopNav({ tab, setTab, userName, onLogout, actions }: Top
 
       <div className="topnav-user">
         {actions}
-        <button className="btn btn-ghost btn-sm" onClick={() => setTab(tab === 'design' ? 'hub' : 'design')}>
-          {tab === 'design' ? '게임 제작으로' : '디자인으로'}
-        </button>
-        <SettingsMenu />
+        <button className="btn btn-ghost btn-sm topnav-wide-only" onClick={switchSide}>{otherSide}</button>
+        <SettingsMenu>
+          {/* 좁은 화면에서는 위 줄에 자리가 없어 이 메뉴로 옮긴다 (TopNav.css). */}
+          <div className="topnav-settings-more">
+            <button type="button" onClick={switchSide}>{otherSide}</button>
+            <button type="button" onClick={onLogout}>로그아웃 <span>{userName}</span></button>
+          </div>
+        </SettingsMenu>
         <span className="topnav-username">👤 {userName}</span>
-        <button className="btn btn-ghost btn-sm" onClick={onLogout}>로그아웃</button>
+        <button className="btn btn-ghost btn-sm topnav-wide-only" onClick={onLogout}>로그아웃</button>
       </div>
     </header>
   );

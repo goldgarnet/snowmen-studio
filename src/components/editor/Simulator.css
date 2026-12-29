@@ -35,6 +35,10 @@
 }
 
 .sim-info { font-size: 14px; color: var(--text-dim); font-weight: 700; }
+.sim-topbar > .sim-info { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sim-options { display: contents; }
+.sim-options .sim-controls { margin-left: 0; }
+.sim-more, .sim-narrow-only, .dpad-aux .sim-narrow-only { display: none; }
 
 .sim-animation-toggle {
   display: inline-flex;
@@ -136,6 +140,10 @@
   background: rgba(168, 108, 255, 0.10);
   border-bottom: 1px solid rgba(168, 108, 255, 0.22);
 }
+.sim-stop {
+  margin-left: 8px; padding: 3px 10px; border: 1px solid currentColor; border-radius: 7px;
+  background: transparent; color: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+}
 .sim-notice.is-cleared, .sim-notice.is-over {
   font-size: 15px;
   font-weight: 800;
@@ -200,6 +208,7 @@
 }
 .dpad-aux button:hover:not(:disabled) { background: var(--surface-2); color: var(--text); border-color: var(--border-strong); }
 .dpad-aux button:disabled { opacity: 0.4; cursor: not-allowed; }
+.dpad-aux .btn-primary, .dpad-aux .btn-primary:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
 
 .sim-grid-area {
   flex: 1 1 auto; display: flex; align-items: center; justify-content: center;
@@ -234,8 +243,35 @@
     text-align: center;
   }
   .dpad { display: none; }
-  .dpad-aux { flex-direction: row; width: auto; gap: 6px; }
-  .dpad-aux button { padding: 8px 12px; font-size: 11px; }
+  .dpad-aux { flex-direction: row; gap: 8px; max-width: 460px; }
+  .dpad-aux button { flex: 1 1 0; min-width: 0; min-height: 46px; padding: 0 6px; font-size: 13px; white-space: nowrap; }
+
+  /* 위에는 한 줄만 남긴다: 뒤로 · 제목 · 턴 · ⋯. 나머지 조작은 ⋯ 메뉴와 판 아래 버튼으로 간다. */
+  .sim-wide-only, .sim-controls .sim-wide-only { display: none; }
+  .sim-narrow-only { display: inline; }
+  .sim-touch-pad.sim-narrow-only, .dpad-aux .sim-narrow-only { display: flex; }
+  .sim-topbar { position: relative; z-index: 30; flex-wrap: nowrap; gap: 8px; padding: 6px 12px; }
+  .sim-topbar .sim-back { padding: 0 8px; }
+  .sim-title { flex: 1 1 auto; min-width: 0; margin-left: 0; }
+  .sim-info { flex-shrink: 0; font-size: 12px; }
+  .sim-options .sim-more {
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 10px;
+    background: var(--surface); color: var(--text-dim); cursor: pointer;
+  }
+  .sim-more[aria-expanded="true"] { background: var(--surface-2); color: var(--text); }
+  .sim-options .sim-controls { display: none; }
+  .sim-options .sim-controls.is-open {
+    display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 8px;
+    position: absolute; top: calc(100% + 6px); right: 12px; width: min(280px, calc(100% - 24px)); padding: 12px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-lg);
+  }
+  .sim-options .sim-controls > * { min-height: 44px; width: 100%; font-size: 13px; }
+  .sim-options .sim-controls input[type="range"] { flex: 1; min-width: 0; }
+  .sim-notice { min-height: 36px; padding: 4px 12px; font-size: 12px; }
+  .sim-notice:not(.is-cleared, .is-over), [data-theme="dark"] .sim-notice:not(.is-cleared, .is-over) {
+    color: var(--text-dim); background: transparent; border-bottom-color: transparent;
+  }
   .sim-help { gap: 12px; padding: 6px 12px; }
   .sim-help span { font-size: 11px; }
 }
@@ -264,3 +300,18 @@
   border-radius: 10px; cursor: pointer; font-size: 15px; font-weight: 600; transition: all 0.12s ease;
 }
 .overlay-content button:hover { background: var(--accent); color: #fff; border-color: transparent; }
+
+/* ---- 움직임 코드 창 ---- */
+.move-code-key { margin: -8px 0 18px; font-size: 12.5px; color: var(--text-dim); }
+.move-code-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 7px; }
+.move-code-head .field-label { margin: 0; }
+.move-code-now {
+  max-height: 112px; margin-bottom: 18px; padding: 10px 13px; overflow: auto;
+  border: 1px solid var(--line); border-radius: 11px; background: var(--surface-2); color: var(--text-dim);
+  font-family: ui-monospace, monospace; font-size: 12.5px; line-height: 1.6; overflow-wrap: anywhere; user-select: text;
+}
+.move-code .code-input { min-height: 84px; }
+.move-code-note { margin-top: 7px; font-size: 12.5px; color: var(--text-dim); }
+.move-code-note.is-bad { color: var(--danger); font-weight: 600; }
+/* 16px 보다 작은 입력칸은 iOS 가 화면을 확대한다. */
+@media (max-width: 760px) { .move-code .code-input { font-size: 16px; } }
