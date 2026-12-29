@@ -56,21 +56,51 @@
 .topnav-tabs button.active { background: var(--accent); color: #fff; font-weight: 700; box-shadow: var(--shadow-accent); }
 
 .topnav-user { display: flex; align-items: center; gap: 10px; }
-.topnav-theme {
+.topnav-settings { position: relative; flex-shrink: 0; }
+.topnav-settings-button {
   width: 34px;
   height: 34px;
   border-radius: 9px;
   border: 1px solid var(--line);
   background: var(--surface);
   cursor: pointer;
-  font-size: 15px;
-  line-height: 1;
+  color: var(--text-dim);
   display: flex;
   align-items: center;
   justify-content: center;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
-.topnav-theme:hover { background: var(--surface-2); border-color: var(--border-strong); }
+.topnav-settings-button:hover,
+.topnav-settings-button[aria-expanded="true"] { background: var(--surface-2); border-color: var(--border-strong); color: var(--text); }
+.topnav-settings-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 220px;
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+}
+.topnav-setting-name { margin-bottom: 6px; font-size: 12px; font-weight: 700; color: var(--text-dim); }
+.topnav-setting-options { display: flex; gap: 4px; padding: 4px; background: var(--bg); border-radius: 9px; }
+.topnav-setting-options button {
+  flex: 1;
+  height: 30px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.topnav-setting-options button:hover:not(.active) { color: var(--text); }
+.topnav-setting-options button.active { background: var(--accent); color: #fff; font-weight: 700; }
 .topnav-username { font-size: 13px; color: var(--text-dim); font-weight: 600; }
 
 /* 탭이 넷이라 좁아지면: 먼저 'Snowmen Studio' 글자를 숨기고, 그래도 모자란 폭은 탭 줄만 양보한다

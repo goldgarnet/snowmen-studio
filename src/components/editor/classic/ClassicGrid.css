@@ -1,0 +1,318 @@
+/* The board as it was drawn before the artwork of 2026-12-24 (설정 → 판 그림 → 도형).
+   Every class starts with "classic-", so these rules and the ones of Grid.css never mix. */
+.classic-stack { position: relative; flex: none; isolation: isolate; }
+
+.classic-grid {
+  display: grid;
+  border: 1px solid #cdddec;
+  border-radius: 12px;
+  user-select: none;
+  /* Clip cells to the rounded border so the four corner cells appear rounded
+     (instead of square cells poking out past a separate rounded-border layer).
+     Grid overlays (laser beams, arches, classic-edge-hit strips) live in .classic-stack,
+     OUTSIDE .classic-grid, so they are never clipped. */
+  overflow: hidden;
+  position: relative;
+  box-shadow: 0 18px 46px -24px rgba(40, 70, 110, 0.45), 0 0 0 4px var(--board-ring, rgba(255, 255, 255, 0.5));
+  background: #eef4fa;
+}
+
+.classic-cell {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border-right: 1px solid rgba(100, 120, 140, 0.35);
+  border-bottom: 1px solid rgba(100, 120, 140, 0.35);
+  box-sizing: border-box;
+}
+.classic-grid.editable {
+  /* The editor owns one-finger drags; don't let the browser turn them into a
+     page scroll or a synthetic click after the gesture ends. */
+  touch-action: none;
+}
+
+/* Thumbnail mode: a calm, non-interactive miniature of the real board. */
+.classic-grid.thumb {
+  box-shadow: none;
+  border-radius: 8px;
+  border-color: #d3e1ef;
+}
+.classic-grid.thumb .classic-cell { cursor: default; }
+.classic-grid.thumb .classic-cell:hover { outline: none; }
+.classic-grid.thumb .classic-goal-overlay,
+.classic-grid.thumb .classic-flake-overlay { animation: none; }
+
+.classic-cell.warm {
+  background: #f5e6c8;
+}
+
+.classic-cell.cool {
+  background: #d0e8f8;
+}
+
+/* The storage grid stays rectangular, but void cells are not part of the board. */
+.classic-grid.non-rect {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.classic-cell.void {
+  background: transparent !important;
+  border-color: transparent !important;
+}
+.classic-grid.editable .classic-cell.void {
+  background-color: rgba(75, 92, 112, 0.055) !important;
+  background-image: linear-gradient(45deg, rgba(75, 92, 112, 0.08) 25%, transparent 25%, transparent 75%, rgba(75, 92, 112, 0.08) 75%),
+    linear-gradient(45deg, rgba(75, 92, 112, 0.08) 25%, transparent 25%, transparent 75%, rgba(75, 92, 112, 0.08) 75%);
+  background-position: 0 0, 6px 6px;
+  background-size: 12px 12px;
+}
+.classic-grid.editable .classic-cell.void:hover {
+  outline: 2px dashed #7f98b3;
+  outline-offset: -3px;
+}
+
+/* Hole: the cell reads as absent (a void), not a colored tile. Dark fill + dark grid
+   lines so adjacent holes merge into one gap. */
+.classic-cell.hole {
+  background: #07070c !important;
+  border-right-color: rgba(0, 0, 0, 0.55);
+  border-bottom-color: rgba(0, 0, 0, 0.55);
+}
+
+.classic-cell.shaded {
+  background: #8a9ab0 !important;
+}
+
+.classic-cell.warm.shaded {
+  background: #b0a08a !important;
+}
+
+.classic-cell.flake {
+  background: #d8eeff;
+}
+/* 그늘진 따뜻한 칸에서 부서진 눈꽃 — 칸은 따뜻한 채다(볕이 들면 녹는다, 2026-11-13). */
+.classic-cell.warm.flake {
+  background: #f5e6c8;
+}
+
+.classic-cell.goal {
+  background: linear-gradient(135deg, rgba(60, 200, 100, 0.18), rgba(40, 180, 80, 0.08));
+}
+
+/* Goal disabled by uncovered key footplates: muted grey instead of green. */
+.classic-cell.goal.goal-locked {
+  background: linear-gradient(135deg, rgba(120, 134, 148, 0.22), rgba(90, 100, 112, 0.1));
+}
+
+.classic-cell.row-arch,
+.classic-cell.col-arch {
+  background: #95a0b0;
+}
+
+/* Footplate accents — inset borders so the underlying warm/cool color still shows. */
+.classic-cell.soul {
+  box-shadow: inset 0 0 0 2px rgba(168, 108, 255, 0.55);
+}
+.classic-cell.key {
+  box-shadow: inset 0 0 0 2px rgba(63, 191, 106, 0.5);
+}
+.classic-cell.ybutton {
+  box-shadow: inset 0 0 0 2px var(--group-ring);
+}
+.classic-cell.rbutton {
+  box-shadow: inset 0 0 0 2px var(--group-ring);
+}
+.classic-cell.soul.key {
+  box-shadow: inset 0 0 0 2px rgba(168, 108, 255, 0.55), inset 0 0 0 4px rgba(63, 191, 106, 0.45);
+}
+
+.classic-grid:not(.edge-mode) .classic-cell:hover {
+  outline: 2px solid #5a9fd4;
+  outline-offset: -2px;
+  z-index: 1;
+}
+.classic-grid.move-dragging .classic-cell:hover {
+  outline: none;
+  z-index: auto;
+}
+
+.classic-tile-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.classic-goal-overlay {
+  animation: classic-goal-pulse 2.5s ease-in-out infinite;
+}
+
+@keyframes classic-goal-pulse {
+  0%, 100% { opacity: 0.7; }
+  50% { opacity: 1; }
+}
+
+.classic-flake-overlay {
+  animation: classic-flake-shimmer 3s ease-in-out infinite;
+}
+
+/* 버튼 위 눈꽃은 깜빡이며 흐려지지 않게 — 늘 또렷하게. */
+.classic-flake-overlay.classic-flake-on-button { animation: none; opacity: 1; }
+
+@keyframes classic-flake-shimmer {
+  0%, 100% { opacity: 0.6; }
+  50% { opacity: 1; }
+}
+
+.classic-object {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.classic-melting {
+  opacity: 0.8;
+}
+
+.classic-melting-sweat {
+  animation: classic-sweat-drip 1.5s ease-in-out infinite;
+}
+
+@keyframes classic-sweat-drip {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
+}
+
+/* Edge click strips over the existing arches (right click erases). The container ignores pointer events so the
+   empty area never blocks the grid; each strip opts back in below. */
+.classic-edge-hit {
+  z-index: 6;
+  pointer-events: auto;
+  cursor: pointer;
+  background: rgba(255, 200, 80, 0.0);
+  border-radius: 3px;
+  transition: background 0.1s ease;
+}
+
+.classic-edge-hit:hover {
+  background: rgba(255, 200, 80, 0.45);
+}
+
+/* Selection overlay on each selected cell */
+.classic-cell-selection-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(80, 160, 255, 0.22);
+  border: 1.5px solid rgba(120, 190, 255, 0.85);
+  box-sizing: border-box;
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* Move-drag ghost: adjacent selected destination cells share one outline. */
+.classic-move-ghost {
+  border: 2px dashed rgba(255, 220, 100, 0.95);
+  border-radius: 4px;
+  background: rgba(255, 220, 100, 0.10);
+  box-sizing: border-box;
+}
+.classic-copy-move-badge {
+  position: absolute;
+  z-index: 8;
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #b88413;
+  border-radius: 50%;
+  background: #fff5bb;
+  color: #8d6410;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+}
+
+/* 버튼 요구 질량 — 물체가 올라가 있을 때 칸 오른쪽 아래 (2026-11-13). 눌렸으면 칠한다. */
+.classic-button-mass-badge {
+  position: absolute;
+  bottom: 1px;
+  right: 1px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1.5px solid;
+  font-weight: 800;
+  line-height: 1;
+  pointer-events: none;
+  box-sizing: border-box;
+  background: rgba(255, 255, 255, 0.92);
+}
+.classic-button-mass-badge.goal { border-color: #268a48; border-radius: 25%; color: #1d6b38; }
+.classic-button-mass-badge.goal.pressed { background: #2f9e57; color: #fff; }
+/* OR: an SVG hexagon (shape, not only color), so no circle border/background here. AND and
+   OR badges take their group's color inline (groupPalette.ts). */
+.classic-button-mass-badge.or { border: none; border-radius: 0; background: none; overflow: visible; }
+
+/* Over a snowball or a crate the mass sits in the middle of the cell, like on an empty button. */
+.classic-button-mass-center { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+
+/* 물체 밑에 깔린 눈꽃 — 칸 왼쪽 아래 (질량 배지는 오른쪽 아래라 겹치지 않는다). */
+.classic-flake-under-badge {
+  position: absolute;
+  left: 1px;
+  bottom: 1px;
+  z-index: 4;
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.25));
+}
+
+/* Editor: a cell that breaks a same-cell rule (tileRules.ts). */
+.classic-cell-warning-overlay {
+  position: absolute;
+  inset: 1px;
+  border: 2px dashed #e07b00;
+  border-radius: 3px;
+  box-sizing: border-box;
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* 사건 연출 층(gridFx.ts) — 사라지는 물체의 잔상과 눈가루. 판 위, 클릭은 통과. */
+.classic-fx-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 30;
+  overflow: visible;
+}
+.classic-fx-layer > .classic-object { display: flex; align-items: center; justify-content: center; }
+.classic-fx-cooling {
+  position: absolute;
+  pointer-events: none;
+  overflow: hidden;
+}
+/* 가운데서 퍼지는 찬 칸 원 — 지름은 칸 대각선(√2 ≈ 142%). */
+.classic-fx-cooling-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 142%;
+  height: 142%;
+  border-radius: 50%;
+}
+.classic-fx-flake {
+  position: absolute;
+  pointer-events: none;
+  overflow: visible;
+}

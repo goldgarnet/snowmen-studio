@@ -2,6 +2,7 @@ import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { GameObject, Level, Tile, type TriangleCorner } from '../../types';
 import { closedWallJudge, isButtonPressed } from '../../engine/helpers';
 import { groupProgress, wallKind } from '../../utils/buttonGroups';
+import { useBoardLook } from '../../lib/boardLook';
 import { TICK_MS } from '../../utils/animation';
 import { footLine } from './board/assets';
 import { BeamLayer } from './board/BeamLayer';
@@ -16,10 +17,11 @@ import { Conductor } from './board/conductor';
 import { motionIdOf, type MotionInfo } from './board/motion';
 import { HIGH, packSurroundings, rowZ, slabRuns } from './board/terrain';
 import { WallShade } from './board/WallShade';
+import ClassicGrid from './classic/ClassicGrid';
 import { createFxMemory, runGridFx, type FxMemory, type GridFxCue } from './gridFx';
 import './Grid.css';
 
-interface GridProps {
+export interface GridProps {
   level: Level;
   onCellClick?: (row: number, col: number, toggleSelection?: boolean) => void;
   onCellDrag?: (row: number, col: number) => void;
@@ -224,7 +226,12 @@ function Region({ keys, size, className }: { keys: Set<string>; size: number; cl
   );
 }
 
-export default function Grid({
+/** The board, drawn the way the settings menu says (lib/boardLook.ts). */
+export default function Grid(props: GridProps) {
+  return useBoardLook() === 'classic' ? <ClassicGrid {...props} /> : <ArtGrid {...props} />;
+}
+
+function ArtGrid({
   level, onCellClick, onCellDrag, onCellErase, onEdgeClick, onEdgePaint, onEdgeErase, onBackgroundClick, edgeMode,
   thumbnail, selectedCells, previewSelectionCells, warningCells, moveGhost, onGridMouseLeave,
   fxCue = null, fxEnabled = false, tickMs = TICK_MS,
@@ -272,7 +279,8 @@ export default function Grid({
   const shownRef = useRef<{ level: Level; positions: Map<string, MotionInfo>; elements: Map<string, HTMLElement>; cellSize: number } | null>(null);
   const conductorRef = useRef<Conductor | null>(null);
   const fxMemoryRef = useRef<FxMemory | null>(null);
-  const lastCueSeqRef = useRef(0);
+  // The board may appear with a turn already shown (the look was switched in the settings menu): that one is over.
+  const lastCueSeqRef = useRef(fxCue?.seq ?? 0);
   const [box, setBox] = useState({ w: 0, h: 0, dots: 1 });
   useEffect(() => {
     if (!wrapperRef.current) return;

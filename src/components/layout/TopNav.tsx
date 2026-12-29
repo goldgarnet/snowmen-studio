@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react';
-import { useTheme } from '../../context/ThemeContext';
+import SettingsMenu from './SettingsMenu';
 import './TopNav.css';
 
 export type Tab = 'studio' | 'hub' | 'solved' | 'chapters' | 'music' | 'design';
@@ -13,7 +13,6 @@ interface TopNavProps {
 }
 
 export default function TopNav({ tab, setTab, userName, onLogout, actions }: TopNavProps) {
-  const { theme, toggle } = useTheme();
   const tabsRef = useRef<HTMLElement>(null);
 
   // 좁은 화면에서 탭 줄이 가로로 밀려 있으면 지금 탭이 보이게 한다 (다 들어가면 아무 일 없음).
@@ -49,14 +48,7 @@ export default function TopNav({ tab, setTab, userName, onLogout, actions }: Top
         <button className="btn btn-ghost btn-sm" onClick={() => setTab(tab === 'design' ? 'hub' : 'design')}>
           {tab === 'design' ? '게임 제작으로' : '디자인으로'}
         </button>
-        <button
-          className="topnav-theme"
-          onClick={toggle}
-          aria-label={theme === 'dark' ? '라이트 모드로' : '다크 모드로'}
-          title={theme === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환'}
-        >
-          {theme === 'dark' ? '☀️' : '🌙'}
-        </button>
+        <SettingsMenu />
         <span className="topnav-username">👤 {userName}</span>
         <button className="btn btn-ghost btn-sm" onClick={onLogout}>로그아웃</button>
       </div>

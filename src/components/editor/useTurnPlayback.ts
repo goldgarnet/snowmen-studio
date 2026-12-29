@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import type { TurnFrame } from '../../engine/turn';
 import type { Direction, Level } from '../../types';
+import { getBoardLook } from '../../lib/boardLook';
 import { tickMsAt } from '../../utils/animation';
 import { planTurn } from './board/score';
+import { classicTurn } from './classic/classicTurn';
 import { makeFxCue, type GridFxCue } from './gridFx';
 
 // 턴 연출 재생 줄 (2026-11-30 사용자 요청 "babaisyou 정도의 좋은 조작감").
@@ -42,6 +44,7 @@ export function playbackOf<D>(
 ): PlaybackTurn<D> {
   const done = display(level, true);
   if (move === 'wait') return atOnce(done, makeFxCue('turn-end'));
+  if (getBoardLook() === 'classic') return classicTurn(shown, move, frames, level, display);
   const plan = planTurn(shown, frames, move);
   // 막힌 입력(프레임 없음): 판은 그대로고, 앞의 것에 부딪혔다 돌아온다.
   if (frames.length === 0) return atOnce(done, makeFxCue('turn-end', plan));

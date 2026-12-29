@@ -1,4 +1,4 @@
-import type { Level } from '../../types';
+import type { Direction, Level } from '../../types';
 import { isLevelCleared, type TurnFramePhase } from '../../engine/turn';
 import { closedWallJudge, getNextPos, isButtonPressed, isClosedWallTile } from '../../engine/helpers';
 import { buttonColor, buttonKind, wallKind } from '../../utils/buttonGroups';
@@ -31,6 +31,8 @@ export interface GridFxCue {
   plan?: TurnPlan;
   /** 그 턴이 시작한 것으로 칠 때(performance.now). 없으면 화면에 오르는 때. */
   since?: number;
+  /** 도형 판: 방향 입력에 플레이어가 제자리에 남았다 — 그 방향으로 툭 나갔다 돌아온다. */
+  bump?: Direction | null;
 }
 
 let cueSeq = 0;
