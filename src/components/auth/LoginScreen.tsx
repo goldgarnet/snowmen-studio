@@ -4,12 +4,26 @@ import * as nav from '../../lib/nav';
 import { saveWorkspace, workspaceHome, workspaceOfPath, type Workspace } from '../../lib/workspace';
 import './LoginScreen.css';
 
+function EyeIcon({ off }: { off: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden
+    >
+      <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+      <circle cx="12" cy="12" r="3" />
+      {off && <path d="M4 4l16 16" />}
+    </svg>
+  );
+}
+
 export default function LoginScreen() {
   const { signIn, signUp, lastUsername, configured } = useAuth();
   const [workspace, setWorkspace] = useState<Workspace>(() => workspaceOfPath(window.location.pathname));
   const [mode, setMode] = useState<'login' | 'signup'>('login');
   const [username, setUsername] = useState(lastUsername);
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -26,6 +40,7 @@ export default function LoginScreen() {
       return;
     }
     setBusy(true);
+    setShowPassword(false);
     // 맵 주소로 들어와 게임 제작을 고른 사람은 그 맵으로 그대로 간다.
     saveWorkspace(workspace);
     if (workspace !== workspaceOfPath(window.location.pathname)) nav.go(workspaceHome(workspace), { replace: true });
@@ -108,19 +123,35 @@ export default function LoginScreen() {
               />
             </label>
           )}
-          <label className="field-label">
-            비밀번호
-            <input
-              className="field-input"
-              name="password"
-              type="password"
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              disabled={busy || !configured}
-              placeholder="비밀번호 (6자 이상)"
-            />
-          </label>
+          <div className="field-label">
+            <label htmlFor="login-password">비밀번호</label>
+            <div className="login-password">
+              <input
+                id="login-password"
+                className="field-input"
+                name="password"
+                type={showPassword ? 'text' : 'password'}
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                autoCapitalize="none"
+                spellCheck={false}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={busy || !configured}
+                placeholder="비밀번호 (6자 이상)"
+              />
+              <button
+                className="login-password-toggle"
+                type="button"
+                aria-label={showPassword ? '비밀번호 숨기기' : '비밀번호 보기'}
+                title={showPassword ? '비밀번호 숨기기' : '비밀번호 보기'}
+                onMouseDown={(e) => e.preventDefault()}   // 입력 칸의 커서를 그대로 둔다
+                onClick={() => setShowPassword((v) => !v)}
+                disabled={busy || !configured}
+              >
+                <EyeIcon off={showPassword} />
+              </button>
+            </div>
+          </div>
 
           {error && <div className="login-error">{error}</div>}
 
