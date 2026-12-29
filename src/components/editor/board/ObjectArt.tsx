@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
 import type { GameObject, TriangleCorner } from '../../../types';
 import {
-  ART, ASPECT, CRATE_WIDTH, EMPTY_TALL, PLAYER_TALL, SKIN_WIDE, ballWidth, bodyWidth, footLine, laserTall, laserWide, puddleLine, puddleSize, treeTall,
+  ART, ASPECT, CRATE_WIDTH, SKIN_WIDE, ballWidth, bodyTall, bodyWidth, footLine, laserTall, laserWide, puddleLine, puddleSize, treeTall,
 } from './assets';
 import { SkinnedBody } from './SkinnedBody';
 
@@ -10,7 +10,8 @@ import { SkinnedBody } from './SkinnedBody';
 //     .obj-shadow          발밑 그림자
 //     .obj-lift            껑충 뛰는 높이(gridFx 가 움직인다)
 //       .obj-body          찌그러짐·커지고 작아짐(gridFx 가 움직인다, 기준점은 발밑)
-//         그림 · 크기 숫자
+//         그림
+//       .obj-num           크기 숫자. 머리 옆, 칸 오른쪽 위(2026-12-29 사용자 요청) — 몸이 기울거나 찌그러져도 그대로다
 
 function Shadow({ width, size }: { width: number; size: number }) {
   return <span className="obj-shadow" style={{ width: width * size, height: Math.max(3, width * size * 0.3), marginLeft: (width * size) / -2 }} />;
@@ -27,7 +28,7 @@ function Puddle({ size, foot }: { size: number; foot: number }) {
 
 /** Wet snow running down a body. `mask` keeps the water inside the drawing. */
 function Wet({ mask }: { mask?: string }) {
-  return <span className="melt-wet" style={mask ? { maskImage: `url(${mask})` } : undefined} />;
+  return <span className="melt-wet" style={mask ? { maskImage: `url("${mask}")` } : undefined} />;
 }
 
 function Drips() {
@@ -72,15 +73,21 @@ function Standing({ obj, size, melting = obj.isMelting, framed }: ArtProps) {
   const px = (cells: number) => Math.round(cells * size * 10) / 10;
   const numbers = size >= 16;
 
+  /** The size of a body, beside its head: it never lies on the body. */
+  const sizeNumber = numbers && <span className="obj-num" style={{ fontSize: Math.max(8, px(0.19)) }}>{obj.size}</span>;
+
   if (obj.skin && (obj.type === 'player' || obj.type === 'snowman')) {
     return (
       <>
-        <Shadow width={bodyWidth(obj.size)} size={size} />
+        <Shadow width={bodyWidth(obj.size) * 1.2} size={size} />
         {melting && <Puddle size={obj.size} foot={footLine(obj)} />}
-        <div className="obj-lift"><div className="obj-body">
-          <SkinnedBody skin={obj.skin} size={obj.size} isPlayer={obj.type === 'player'} px={px(SKIN_WIDE[obj.skin])} />
-          {melting && <Drips />}
-        </div></div>
+        <div className="obj-lift">
+          <div className="obj-body">
+            <SkinnedBody skin={obj.skin} size={obj.size} isPlayer={obj.type === 'player'} px={px(SKIN_WIDE[obj.skin])} />
+            {melting && <Drips />}
+          </div>
+          {sizeNumber}
+        </div>
       </>
     );
   }
@@ -88,26 +95,20 @@ function Standing({ obj, size, melting = obj.isMelting, framed }: ArtProps) {
   switch (obj.type) {
     case 'player':
     case 'snowman': {
-      const body = bodyWidth(obj.size);
-      const isPlayer = obj.type === 'player';
-      const digit = Math.max(8, px(body * 0.34));
-      /** On a small cell it does not fit on the belly of the player: it stands beside that, and the face stays free. */
-      const beside = isPlayer && digit * 0.72 > px(body * 0.32);
+      const wide = bodyWidth(obj.size);
+      const art = obj.type === 'player' ? ART.player : ART.empty;
       return (
         <>
-          <Shadow width={body * 1.12} size={size} />
+          <Shadow width={wide * 1.1} size={size} />
           {melting && <Puddle size={obj.size} foot={footLine(obj)} />}
-          <div className="obj-lift"><div className="obj-body">
-            <img className="obj-img" src={isPlayer ? ART.player : ART.empty} alt="" draggable={false}
-              style={{ width: px(body * (isPlayer ? 1.022 : 1.003)), height: px(body * (isPlayer ? PLAYER_TALL : EMPTY_TALL)) }} />
-            {melting && <Wet mask={isPlayer ? ART.player : ART.empty} />}
-            {numbers && (
-              <span className={`obj-num ${beside ? 'is-beside' : ''}`} style={{ fontSize: digit, bottom: px(body * (beside ? 0.14 : isPlayer ? 0.015 : 0.05)) }}>
-                {obj.size}
-              </span>
-            )}
-            {melting && <Drips />}
-          </div></div>
+          <div className="obj-lift">
+            <div className="obj-body">
+              <img className="obj-img" src={art} alt="" draggable={false} style={{ width: px(wide), height: px(bodyTall(obj.size)) }} />
+              {melting && <Wet mask={art} />}
+              {melting && <Drips />}
+            </div>
+            {sizeNumber}
+          </div>
         </>
       );
     }

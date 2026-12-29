@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 143.8" width="200" height="287.6">
+  <defs>
+    <radialGradient id="b" cx=".36" cy=".3" r=".84"><stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#eff5ff"/><stop offset="1" stop-color="#abc8f6"/></radialGradient>
+    <radialGradient id="h" cx=".36" cy=".3" r=".84"><stop offset="0" stop-color="#fff"/><stop offset=".55" stop-color="#f4f8ff"/><stop offset="1" stop-color="#bcd3f8"/></radialGradient>
+    <radialGradient id="s"><stop offset="0" stop-color="#5f8edb" stop-opacity=".6"/><stop offset=".7" stop-color="#5f8edb" stop-opacity=".32"/><stop offset="1" stop-color="#5f8edb" stop-opacity="0"/></radialGradient>
+    <clipPath id="c"><circle cx="50" cy="93.8" r="46.2"/></clipPath>
+  </defs>
+  <circle cx="50" cy="93.8" r="46.2" fill="url(#b)"/>
+  <ellipse cx="51" cy="66" rx="40" ry="20" fill="url(#s)" clip-path="url(#c)"/>
+  <circle cx="50" cy="93.8" r="46.2" fill="none" stroke="#3a70cf" stroke-width="7.6"/>
+  <circle cx="50" cy="36.5" r="32.7" fill="url(#h)" stroke="#3a70cf" stroke-width="7.6"/>
+</svg>

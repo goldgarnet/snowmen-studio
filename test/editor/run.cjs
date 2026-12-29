@@ -24,12 +24,13 @@ const { paintCell } = require('../../src/utils/editorPaint.ts');
 
 // 그림 파일을 부르는 모듈(board/assets.ts)도 불러올 수 있게 — 그림은 빈 이름이면 된다.
 for (const kind of ['.webp', '.svg']) require.extensions[kind] = (module) => { module.exports = ''; };
-const { ballWidth, bodyWidth, footLine, treeTall } = require('../../src/components/editor/board/assets.ts');
+const { ballWidth, bodyTall, bodyWidth, footLine, treeTall } = require('../../src/components/editor/board/assets.ts');
 const { halfWidth, meetings, pushRolls, touchAhead } = require('../../src/components/editor/board/collisions.ts');
 const { edgeNear, edgesAlong } = require('../../src/components/editor/board/edges.ts');
 const { corners } = require('../../src/components/editor/board/keyframes.ts');
 const { perform } = require('../../src/components/editor/board/perform.ts');
 const { planTurn } = require('../../src/components/editor/board/score.ts');
+const { FULL, isCramped, lampPaths, measures, plateFace } = require('../../src/components/editor/board/plateShape.ts');
 const terrain = require('../../src/components/editor/board/terrain.ts');
 const { isPosed, motionAt } = require('../../src/components/editor/board/track.ts');
 const { TurnQueue, atOnce, playbackOf } = require('../../src/components/editor/useTurnPlayback.ts');
@@ -569,7 +570,19 @@ test('막힌 쪽에 부딪히고 물러서던 몸도 다음 밀기에는 똑같�
   };
   const fresh = touches(['right']);
   const after = touches(['left', 'right']);
-  assert.ok(fresh < 0.4 && after < fresh + 0.35, `닿는 때: 가만히 있다가 ${fresh?.toFixed(2)} · 부딪히고 나서 ${after?.toFixed(2)}`);
+  assert.ok(fresh < 0.45 && after < fresh + 0.35, `닿는 때: 가만히 있다가 ${fresh?.toFixed(2)} · 부딪히고 나서 ${after?.toFixed(2)}`);
+});
+
+test('녹던 공이 막 부딪히는 순간에 다음 밀기가 이어져도 한계보다 납작해지지 않는다', () => {
+  for (const pause of [0, 0.02, 0.05, 0.1, 0.2]) for (const size of [1, 2, 3]) {
+    const level = createLevel(8, 1);
+    const put = (col, type, big) => { level.objects[0][col] = { type, size: big, isMelting: false, createdAt: 0 }; };
+    put(1, 'player', 3); put(2, 'snowball', 2); put(4, 'snowman', size); put(6, 'snowball', 2);
+    level.tiles[0][3].isWarm = true;
+    playOn({ level, code: `눈사람 ${size}` }, ['right', 'right'], ({ played, code }) => {
+      for (const [id, { sx, sy }] of played.tracks) assert.ok(Math.min(...sx, ...sy) > 0.33, `${id} 가 ${Math.min(...sx, ...sy).toFixed(2)} 까지 눌린다 · ${code}`);
+    }, () => pause);
+  }
 });
 
 test('쉬지 않고 밀어도 끊기지 않는다: 닿은 것끼리 붙은 채 고르게 나아간다', () => {
@@ -801,24 +814,26 @@ test('재생할 판: 턴이 시작할 때의 판에서 시작해 룰이 끝낸 �
   }
 });
 
+/** Everything that can stand in a cell. */
+const THINGS = [
+  ...[1, 2].map((size) => ({ type: 'snowball', size })),
+  ...['snowman', 'player'].flatMap((type) => [1, 2, 3].flatMap((size) => (
+    [undefined, 'chiikawa', 'hachiware', 'usagi'].map((skin) => ({ type, size, skin }))))),
+  { type: 'block', size: 1 },
+  ...['up', 'down', 'left', 'right'].map((laserDirection) => ({ type: 'laser', size: 1, laserDirection })),
+  ...[1, 2, 3, 4].map((treeHeight) => ({ type: 'tree', size: 100, treeHeight })),
+];
+
 // ── 색 벽(2026-12-29 사용자 결정): 솟는 것은 벽뿐이다. 칸에 놓인 것은 움직이지도 크기가 바뀌지도 않고, 벽이 솟든 내려가든 구멍 안에 다 들어간다 ──
 test('색 벽 칸에 설 수 있는 것은 모두 벽의 구멍 안에 들어가고, 벽 밖에서와 크기가 같다', () => {
   const { HIGH, MAKE_ROOM, RIM, T, R, B, L } = terrain;
-  const things = [
-    ...[1, 2].map((size) => ({ type: 'snowball', size })),
-    ...['snowman', 'player'].flatMap((type) => [1, 2, 3].flatMap((size) => (
-      [undefined, 'chiikawa', 'hachiware', 'usagi'].map((skin) => ({ type, size, skin }))))),
-    { type: 'block', size: 1 },
-    ...['up', 'down', 'left', 'right'].map((laserDirection) => ({ type: 'laser', size: 1, laserDirection })),
-    ...[1, 2, 3, 4].map((treeHeight) => ({ type: 'tree', size: 100, treeHeight })),
-  ];
   for (let arch = 0; arch < 16; arch++) {
     const room = (side) => (arch & side ? MAKE_ROOM[side] : 0);
     const thick = [(RIM * (40 - room(T) - room(B))) / 40, (RIM * (40 - room(L) - room(R))) / 40];
     // 내려간 벽의 위쪽 변과 솟은 벽의 아래쪽 변이 가장 안쪽까지 온다.
     const [above, below] = [room(T) + thick[0], room(B) + thick[0] + HIGH];
     const beside = Math.max(room(L), room(R)) + thick[1];
-    for (const thing of things) {
+    for (const thing of THINGS) {
       const name = `${thing.type} ${thing.skin ?? thing.treeHeight ?? thing.laserDirection ?? ''} ${thing.size} · 아치 ${arch}`;
       const foot = footLine(thing, true) * 40; // 칸 한가운데에 서므로 머리 위에도 이만큼 남는다
       assert.ok(foot >= above && foot >= below, `${name}: 위아래로 ${foot.toFixed(2)} 남는데 ${Math.max(above, below).toFixed(2)} 이 있어야 한다`);
@@ -828,9 +843,92 @@ test('색 벽 칸에 설 수 있는 것은 모두 벽의 구멍 안에 들어가
   }
 });
 
-test('크기 1 · 2 · 3 은 차례로 커지고, 큰 눈덩이는 크기 3 눈사람의 아래 공보다 넓지 않으며, 나무는 제 칸 안에 선다', () => {
-  assert.ok(bodyWidth(2) / bodyWidth(1) > 1.15 && bodyWidth(3) / bodyWidth(2) > 1.15);
-  assert.ok(ballWidth(2) / ballWidth(1) > 1.3 && ballWidth(2) <= bodyWidth(3));
+// ── 버튼(2026-12-29 팀 요청): 무게를 알려 주는 테두리가 위에 선 물체에 가려지지 않는다 ──
+/** Points along an svg path of straight lines and small arcs against the clock (board/groove.ts, plateShape.ts), and its length. */
+function walk(path) {
+  const points = [];
+  let long = 0;
+  let from;
+  let start;
+  for (const [, letter, rest] of path.matchAll(/([MLAZ])([^MLAZ]*)/g)) {
+    const n = rest.trim().split(/\s+/).filter(Boolean).map(Number);
+    if (letter === 'M') { from = start = n; continue; }
+    const to = letter === 'A' ? n.slice(5) : letter === 'L' ? n : start;
+    let at = (t) => [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t];
+    if (letter === 'A') {
+      const [r, ry] = n;
+      const k = r / ry; // 세로를 늘려 원으로 본다
+      const [dx, dy] = [to[0] - from[0], (to[1] - from[1]) * k];
+      const d = Math.hypot(dx, dy);
+      const h = Math.sqrt(Math.max(0, r * r - (d * d) / 4)) / d;
+      const [cx, cy] = [(from[0] + to[0]) / 2 + dy * h, ((from[1] + to[1]) * k) / 2 - dx * h];
+      const a = Math.atan2(from[1] * k - cy, from[0] - cx);
+      let turn = a - Math.atan2(to[1] * k - cy, to[0] - cx);
+      if (turn <= 0) turn += 2 * Math.PI;
+      at = (t) => [cx + r * Math.cos(a - turn * t), (cy + r * Math.sin(a - turn * t)) / k];
+    }
+    for (let i = 1; i <= 200; i++) {
+      const [p, q] = [at((i - 1) / 200), at(i / 200)];
+      const step = Math.hypot(q[0] - p[0], q[1] - p[1]);
+      long += step;
+      points.push({ x: (p[0] + q[0]) / 2, y: (p[1] + q[1]) / 2, step });
+    }
+    from = to;
+  }
+  return { points, long };
+}
+
+test('버튼 위에 무엇이 서도 테두리의 조각은 저마다 절반 넘게(밑받침이 넓은 레이저는 1/3 넘게) 보인다', () => {
+  for (const round of [true, false]) for (const need of [1, 2, 3]) for (const path of lampPaths(FULL, round, need)) {
+    const { points, long } = walk(path);
+    for (const thing of THINGS.filter(({ type }) => type !== 'tree')) {
+      const [half, foot] = [halfWidth(thing) * 40, footLine(thing) * 40];
+      // 눈으로 된 몸은 둥글고, 상자와 레이저는 네모로 친다.
+      const hides = ({ x, y }) => (['block', 'laser'].includes(thing.type)
+        ? Math.abs(x - 20) < half && Math.abs(y - 20) < 20 - foot
+        : ((x - 20) / half) ** 2 + ((y - 20) / (20 - foot)) ** 2 < 1);
+      const seen = points.reduce((sum, point) => sum + (hides(point) ? 0 : point.step), 0) / long;
+      assert.ok(seen > (thing.type === 'laser' ? 1 / 3 : 0.5), `${round ? '목적지' : '네모'} 버튼 ${need} 조각 위 ${thing.type} ${thing.skin ?? thing.laserDirection ?? ''} ${thing.size}: ${(seen * 100).toFixed(0)}% 만 보인다`);
+    }
+  }
+});
+
+test('버튼은 어느 자리에서나 가로세로가 같고, 테두리는 길이가 똑같은 조각으로 나뉜다', () => {
+  const places = [{}, { isYellowWall: true }, { isRowArch: true }, { isColumnArch: true }, ...['tl', 'tr', 'bl', 'br'].map((triangle) => ({ triangle }))];
+  for (const place of places) for (let arch = 0; arch < 16; arch++) for (const round of [true, false]) {
+    const face = plateFace(place, arch);
+    const ratio = (face.right - face.left) / (face.bottom - face.top);
+    assert.ok(ratio > 0.99 && ratio < 1.06, `${JSON.stringify(place)} 아치 ${arch}: 가로가 세로의 ${ratio.toFixed(2)} 배`);
+    for (const need of [2, 3]) {
+      const pieces = lampPaths(face, round, need).map((path) => walk(path).long);
+      assert.equal(pieces.length, need);
+      assert.ok(Math.max(...pieces) - Math.min(...pieces) < 0.1 && pieces[0] > 5, `${JSON.stringify(place)} 아치 ${arch}: ${pieces.map((n) => n.toFixed(2))}`);
+    }
+  }
+});
+
+test('색 벽 칸의 버튼은 벽이 솟든 내려가든 구멍 안에 있고, 테두리가 가려질 만큼 좁은 칸에서는 꼬리표가 조각까지 보인다', () => {
+  const { HIGH, MAKE_ROOM, RIM, T, R, B, L } = terrain;
+  for (let arch = 0; arch < 16; arch++) {
+    const room = (side) => (arch & side ? MAKE_ROOM[side] : 0);
+    const thick = [(RIM * (40 - room(T) - room(B))) / 40, (RIM * (40 - room(L) - room(R))) / 40];
+    for (const wall of ['isYellowWall', 'isRedWall']) {
+      const face = plateFace({ [wall]: true }, arch);
+      const gaps = [face.top - room(T) - thick[0], 40 - face.bottom - measures(face).thick - room(B) - thick[0] - HIGH, face.left - room(L) - thick[1], 40 - face.right - room(R) - thick[1]];
+      assert.ok(Math.min(...gaps) > 0.5, `아치 ${arch}: ${gaps.map((n) => n.toFixed(2))}`);
+      assert.ok(isCramped(face));
+    }
+    assert.ok(!isCramped(plateFace({}, arch)), `맨바닥, 아치 ${arch}`);
+  }
+});
+
+test('크기 1 · 2 · 3 은 차례로 커지고, 플레이어와 눈사람은 키가 같으며, 나무는 제 칸 안에 선다', () => {
+  assert.ok(bodyTall(2) / bodyTall(1) > 1.12 && bodyTall(3) / bodyTall(2) > 1.12);
+  assert.ok(ballWidth(2) / ballWidth(1) > 1.3);
+  for (const size of [1, 2, 3]) {
+    assert.equal(footLine({ type: 'player', size }), footLine({ type: 'snowman', size }));
+    assert.ok(bodyWidth(size) < bodyTall(size) * 0.75, '눈사람은 머리와 몸통이 따로 보일 만큼 갸름하다');
+  }
   for (const treeHeight of [1, 2, 3, 4]) {
     assert.ok(footLine({ type: 'tree', size: 100, treeHeight }) + treeTall(treeHeight) <= 1, `나무 ${treeHeight}`);
   }

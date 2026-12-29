@@ -67,7 +67,6 @@ export function SkinnedBody({ skin, size, isPlayer, px }: {
         <ellipse cx="26.8" cy="21.4" rx="2" ry="1.2" fill="#ffadc0" opacity="0.9" />
         {eyes}
         {mouth}
-        <text x="20" y="35" textAnchor="middle" fontSize="7" fontWeight="800" fill="#5b4a42">{size}</text>
       </g>
     </svg>
   );

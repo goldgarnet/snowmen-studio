@@ -2,7 +2,7 @@ import type { Direction, Level } from '../../types';
 import { isLevelCleared, type TurnFramePhase } from '../../engine/turn';
 import { closedWallJudge, getNextPos, isButtonPressed, isClosedWallTile } from '../../engine/helpers';
 import { buttonColor, buttonKind, wallKind } from '../../utils/buttonGroups';
-import { ART, PLAYER_TALL, bodyScale, bodyWidth, flakePlace, flakeSrc, puddleSize } from './board/assets';
+import { ART, bodyScale, bodyTall, bodyWidth, flakePlace, flakeSrc, puddleSize } from './board/assets';
 import { laserBeams } from './board/beams';
 import type { Conductor } from './board/conductor';
 import { DIRECTIONS, cellOf, part, play, rand, type MotionInfo } from './board/motion';
@@ -11,6 +11,8 @@ import type { TurnPlan } from './board/score';
 import { Spray, ring } from './board/spray';
 import { GROWTH } from './board/track';
 import { LAMPS } from './board/lamps';
+import { middleOf, plateFace } from './board/plateShape';
+import { archSides } from './board/terrain';
 
 // 판에서 일어난 "사건"(녹기 · 자라기 · 사라짐 · 눈사람 만들기 · 영혼 이동 · 땅과 버튼 …) 연출
 // (2026-11-30, 2026-12-23 새 그림에 맞춰 다시 씀, 2026-12-24 움직임과 충돌은 board/conductor.ts 로 옮김).
@@ -317,8 +319,8 @@ function eat(ctx: FxContext, spray: Spray, id: string, info: MotionInfo, size: n
   const cell = { x: info.col + 0.5, y: info.row + 0.5 };
   // 눈사람과 플레이어는 입으로, 공은 한가운데로.
   const width = info.type === 'snowball' ? info.half * 2 : bodyWidth(size);
-  const tall = width * PLAYER_TALL;
-  const up = info.type === 'snowball' ? 0 : Math.max(0.06, (1 - tall) / 2) + tall * 0.55 - 0.5;
+  const tall = bodyTall(size);
+  const up = info.type === 'snowball' ? 0 : (1 - tall) / 2 + tall * 0.68 - 0.5;
   const mouth = (ms: number) => { const at = conductor.middle(id, ms) ?? cell; return { x: at.x, y: at.y - up }; };
   /** 아직 멀리 있으면(날아오는 반쪽) 가까이 올 때까지 기다린다. */
   let wait = 0;
@@ -329,7 +331,10 @@ function eat(ctx: FxContext, spray: Spray, id: string, info: MotionInfo, size: n
   const flake = document.createElement('div');
   flake.className = 'fx-flake';
   const lies = `<div class="art-flake on-${place}"><img src="${flakeSrc(place)}" alt=""></div>`;
-  flake.innerHTML = wallKind(tile) ? `<div class="frame-things">${lies}</div>` : lies;
+  if (place === 'button') {
+    const { left, top, width, height } = middleOf(plateFace(tile, archSides(level, info.row, info.col)), 0.68);
+    flake.innerHTML = `<div class="in-plate is-flake" style="left:${left};top:${top};width:${width};height:${height}">${lies}</div>`;
+  } else flake.innerHTML = wallKind(tile) ? `<div class="frame-things">${lies}</div>` : lies;
   layer.appendChild(flake);
   const steps = 10;
   play(flake, Array.from({ length: steps + 1 }, (_, k) => {

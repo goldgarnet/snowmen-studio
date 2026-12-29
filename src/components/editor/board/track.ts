@@ -63,6 +63,9 @@ export function extend(track: Track, samples: number): void {
   for (const list of [...CHANNELS.map((channel) => track[channel]), track.heldX, track.heldY]) while (list.length < samples) list.push(list[list.length - 1]);
 }
 
+/** A ball is never pressed flatter than this. */
+export const FLATTEST = 0.34;
+
 /** A turn takes over in the middle of a movement: what was drawn until now fades into what the track shows. */
 export function joinOn(track: Track, was: Motion, { row, col }: Position): void {
   const { step } = track;
@@ -78,6 +81,8 @@ export function joinOn(track: Track, was: Motion, { row, col }: Position): void 
     for (let k = 0; k < count; k++) {
       const u = k / count;
       list[k] += (1 - u) ** 2 * (gap * (1 + 2 * u) + turn * JOIN * u);
+      // 앞 턴에서 눌리던 기세에 이번 턴의 눌림이 겹쳐도 한계보다 납작해지지는 않는다.
+      if (channel === 'sx' || channel === 'sy') list[k] = Math.max(FLATTEST, list[k]);
     }
   }
 }

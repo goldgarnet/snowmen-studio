@@ -46,13 +46,19 @@ export interface Surroundings {
   arch: number;
 }
 
+/** The sides of a cell on which an arch stands. It is kept in the cell below it or to the right of it. */
+export function archSides(level: Level, row: number, col: number): number {
+  const { tiles } = level;
+  const land = (r: number, c: number) => !!tiles[r]?.[c] && !tiles[r][c].isVoid;
+  if (!land(row, col)) return 0;
+  return (land(row - 1, col) && tiles[row][col].edgeArchTop ? T : 0) | (land(row, col + 1) && tiles[row][col + 1].edgeArchLeft ? R : 0)
+    | (land(row + 1, col) && tiles[row + 1][col].edgeArchTop ? B : 0) | (land(row, col - 1) && tiles[row][col].edgeArchLeft ? L : 0);
+}
+
 export function packSurroundings(level: Level): number[][] {
   const { width, height } = level;
   const land = (r: number, c: number) => r >= 0 && c >= 0 && r < height && c < width && !level.tiles[r][c].isVoid;
   const wallAt = (r: number, c: number) => land(r, c) && level.objects[r][c]?.type === 'wall';
-  /** An arch is kept in the cell below it or to the right of it. */
-  const archAt = (r: number, c: number, bit: number) => (bit === T || bit === B
-    ? level.tiles[bit === B ? r + 1 : r][c].edgeArchTop : level.tiles[r][bit === R ? c + 1 : c].edgeArchLeft);
   const packed: number[][] = [];
   for (let row = 0; row < height; row++) {
     const line: number[] = [];
@@ -66,8 +72,8 @@ export function packSurroundings(level: Level): number[][] {
         if (!isLand) bits |= bit;
         if (isLand && !isWall && !level.tiles[r][c].isWarm) bits |= bit << 4;
         if (!isLand || !level.tiles[r][c].isHole) bits |= bit << 8;
-        if (isLand && land(row, col) && archAt(row, col, bit)) bits |= bit << 13;
       }
+      bits |= archSides(level, row, col) << 13;
       if (wallAt(row, col)) {
         let warm = 0;
         for (let dr = -1; dr <= 1; dr++) {

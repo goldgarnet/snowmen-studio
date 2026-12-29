@@ -149,18 +149,25 @@
 
 /* Footplates (board/Plate.tsx): a light plate with a groove along its border; the pieces of the groove are the lamps. */
 .plate-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.plate-side { fill: var(--deep); stroke: var(--ink); stroke-width: 1.2; }
-.plate-face { fill: var(--face); stroke: var(--ink); stroke-width: 1.2; }
+.plate-side { fill: var(--deep); stroke: var(--ink); stroke-width: var(--line); }
+.plate-face { fill: var(--face); stroke: var(--ink); stroke-width: var(--line); }
 .plate-top { transition: transform 0.12s ease; }
 .plate-sign { fill: var(--deep); stroke: var(--deep); stroke-linejoin: round; }
 .lamp-bed, .lamp, .lamp-core { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.lamp-bed { stroke: var(--edge); stroke-width: 4.2; }
-.lamp { stroke: var(--deep); stroke-width: 2.6; transition: stroke 0.12s ease; }
+.lamp-bed { stroke: var(--edge); stroke-width: var(--bed); }
+.lamp { stroke: var(--deep); stroke-width: var(--lamp); transition: stroke 0.12s ease; }
 .lamp.is-on { stroke: var(--on); filter: drop-shadow(0 0 calc(var(--cs) * 0.03) var(--glow)) drop-shadow(0 0 calc(var(--cs) * 0.07) var(--glow)); }
-.lamp-core { stroke: #fff; stroke-width: 1; }
-.art-plate.is-pressed .plate-top { transform: translateY(1.7px); }
-.art-plate.is-small { transform: translateY(-3%) scale(0.56); }
-.in-plate { position: absolute; inset: 0; z-index: 4; transform: translateY(-3%) scale(0.6); pointer-events: none; }
+.lamp-core { stroke: #fff; stroke-width: var(--core); }
+.art-plate.is-pressed .plate-top { transform: translateY(calc(var(--k) * 1.7px)); }
+/* What lies in the middle of a button fills this square (board/plateShape.ts middleOf). */
+.in-plate { position: absolute; z-index: 4; pointer-events: none; }
+.in-plate.is-flake { z-index: 5; }
+.in-plate > :is(.art-goal, .art-soul) img, .in-plate > .art-flake > img { inset: 0; width: 100%; height: 100%; }
+/* The sign of a button under a thing (board/Plate.tsx PlateTag), like the flake under one below. */
+.plate-tag { position: absolute; width: max(10px, 31%); aspect-ratio: 1; overflow: visible; pointer-events: none; filter: drop-shadow(0 1px 1px rgba(10, 24, 54, 0.4)); }
+.plate-tag.is-framed { width: max(8px, 25%); filter: none; }
+.plate-tag.is-whole { width: max(9px, 29%); }
+.lively .plate-tag { animation: tag-in 0.16s ease-out 0.12s backwards; transform-origin: 30% 30%; }
 .art-plate.is-pressed .plate-sign { fill: var(--on); stroke: var(--on); }
 
 .art-flake { z-index: 4; }
@@ -173,7 +180,6 @@
 }
 /* On a button, inside its border; around the goal or a soul plate, past the rim. Never faint. */
 .art-flake.on-button, .art-flake.on-plate { z-index: 5; }
-.art-flake.on-button > img { inset: 19% 21% 23%; width: 58%; height: 58%; }
 .art-flake.on-plate > img { inset: 4.5%; width: 91%; height: 91%; filter: none; }
 
 .art-crack img { width: 100%; height: 100%; }
@@ -381,16 +387,24 @@
   background: radial-gradient(closest-side, rgba(20, 40, 80, 0.55), rgba(20, 40, 80, 0.34) 58%, rgba(20, 40, 80, 0));
 }
 .obj-num {
+  --r: max(1px, calc(var(--cs) * 0.022));
+  --d: max(0.7px, calc(var(--cs) * 0.016));
   position: absolute;
-  left: 0;
-  right: 0;
-  text-align: center;
+  top: calc(var(--cs) * 0.2);
+  right: 14%;
+  width: 22%;
+  display: flex;
+  justify-content: center;
   font-weight: 800;
   line-height: 1;
-  color: #33568c;
+  color: #2f569c;
+  text-shadow:
+    var(--r) 0 #fff, calc(var(--r) * -1) 0 #fff, 0 var(--r) #fff, 0 calc(var(--r) * -1) #fff,
+    var(--d) var(--d) #fff, var(--d) calc(var(--d) * -1) #fff, calc(var(--d) * -1) var(--d) #fff, calc(var(--d) * -1) calc(var(--d) * -1) #fff;
 }
 .obj-player .obj-num { color: #1d5c70; }
-.obj-num.is-beside { left: 50%; right: -32%; -webkit-text-stroke: calc(var(--cs) * 0.09) #fff; paint-order: stroke fill; }
+/* Where a corner wall takes the upper right of the cell, the number stands by the feet. */
+.by-wedge-tr .obj-num { top: auto; right: 8%; bottom: 0; }
 .tree-num {
   position: absolute;
   left: 0;
@@ -447,7 +461,9 @@
 }
 .melt-drips i.a { left: 0; }
 .melt-drips i.b { right: 0; top: calc(var(--cs) * -0.03); }
-.melting .obj-num { -webkit-text-stroke: calc(var(--cs) * 0.055) #fff; paint-order: stroke fill; }
+/* The number stands beside the head of a snowman: the steam rises left of the head and, on the right, from the shoulder. */
+:is(.obj-snowman, .obj-player) .melt-drips i.a { left: calc(var(--cs) * -0.05); }
+:is(.obj-snowman, .obj-player) .melt-drips i.b { right: calc(var(--cs) * -0.1); top: calc(var(--cs) * 0.15); height: calc(var(--cs) * 0.22); }
 .obj-player.melting .obj-img { filter: drop-shadow(0 0 calc(var(--cs) * 0.05) rgba(255, 112, 60, 0.9)); }
 
 .skin-asleep { filter: drop-shadow(0 0 calc(var(--cs) * 0.015) rgba(106, 170, 255, 0.9)); }
@@ -524,6 +540,7 @@
 .twinkle.b { right: 16%; top: 38%; }
 
 @keyframes breathe { 0%, 100% { transform: scale(1, 1); } 50% { transform: scale(1.016, 0.972); } }
+@keyframes tag-in { from { transform: scale(0.4); opacity: 0; } }
 @keyframes goal-pulse { 0%, 100% { opacity: 0.55; transform: scale(0.94); } 50% { opacity: 1; transform: scale(1.06); } }
 @keyframes goal-sway { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
 @keyframes soul-turn { to { transform: rotate(-360deg); } }

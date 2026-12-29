@@ -4,7 +4,7 @@ import type { Surface } from './collisions';
 import { DIR_DELTA, type Shift } from './motion';
 import { LEAP, pose } from './poses';
 import type { Actor, Link, Run, TurnPlan } from './score';
-import { GROWTH, isPosed, joinOn, type Motion, type Track } from './track';
+import { FLATTEST, GROWTH, isPosed, joinOn, type Motion, type Track } from './track';
 
 // 악보의 만남 사이를 물리로 잇는다(score.ts 의 머리말). 룰은 다시 판정하지 않는다: 무엇이 떠나고 무엇이 버티는지는
 // 악보에 적혀 있고, 여기서는 언제 닿아 얼마나 빨리 가고 얼마나 눌리는지만 정한다. 모든 것은 정확히 제 칸에서 멎는다.
@@ -682,7 +682,7 @@ export function perform(plan: TurnPlan, now: (id: string, later?: number) => Mot
       const both = body.front + body.back;
       const more = (body.front > body.back ? body.frontPile : body.backPile) - 1;
       const pile = 1 + more * (both > 0 ? Math.abs(body.front - body.back) / both : 0);
-      const pressed = clamp((both * pile) / (2 * half), 0, 0.66);
+      const pressed = clamp((both * pile) / (2 * half), 0, 1 - FLATTEST);
       // 세게 차인 공만 가는 쪽으로 조금 늘어난다(그냥 구르는 공은 둥글다). 눌리는 만큼 사라진다.
       const drawn = clamp((Math.abs(body.v) - ROLLING) * 0.12 - pressed, 0, 0.1);
       along = 1 - pressed + drawn;
