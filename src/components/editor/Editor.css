@@ -315,85 +315,74 @@
 }
 .modal-buttons button:first-child:hover { background: var(--accent-hover); }
 
-/* ---------------- mobile: board first, compact icon tool strip below ---------------- */
+/* ---------------- 좁은 화면: 판이 위, 도구가 아래. 도구는 탭 하나씩 그림과 이름을 같이 보인다 ---------------- */
+.editor-tool-bar { display: none; }
+
 @media (max-width: 720px) {
   .editor { flex-direction: column; min-height: 0; }
+  .editor-grid-area { order: 1; padding: 8px; }
   .editor-sidebar {
-    order: 2;
-    width: 100%;
-    max-height: 64px;
-    min-height: 64px;
-    padding: 8px;
-    border-right: none;
-    border-top: 1px solid var(--line);
-    border-bottom: none;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    overscroll-behavior-x: contain;
+    order: 2; display: flex; flex-direction: column; width: 100%; height: clamp(200px, 34dvh, 290px); padding: 0;
+    border-right: none; border-top: 1px solid var(--line); overflow: hidden;
   }
-  .editor-section {
-    flex: 0 0 auto;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    margin: 0;
-    padding: 0 8px 0 0;
-    border: none;
-    border-right: 1px solid var(--line);
-  }
-  .editor-section:last-child { padding-right: 0; }
-  .editor-section h3,
-  .tool-group-label,
-  .select-hint { display: none; }
-  .size-controls,
-  .tool-rows,
-  .tool-groups,
-  .tool-group,
-  .tool-subgroups,
-  .tool-subgroup,
-  .shadow-control,
-  .triangle-direction-control > div { display: flex; flex-direction: row; align-items: center; gap: 4px; }
-  .size-controls { margin: 0; gap: 4px; }
-  .size-controls label { flex: 0 0 auto; font-size: 0; }
-  .size-controls input { width: 34px; flex: none; padding: 5px 2px; font-size: 11px; }
-  .shadow-control { margin: 0; }
-  .shadow-toggle,
-  .editor-sidebar .tool-btn,
-  .eraser-btn-full {
-    width: 38px;
-    height: 38px;
-    min-width: 38px;
-    padding: 0;
-    font-size: 0;
-  }
-  .editor-sidebar .tool-btn { gap: 0; }
-  .editor-sidebar .tool-emoji { font-size: 17px; }
-  .editor-sidebar .ground-remove-icon { font-size: 14px; }
-  .shadow-direction-cycle { right: 4px; width: 25px; height: 25px; }
-  .shadow-toggle.on + .shadow-direction-cycle { position: static; transform: none; flex: 0 0 auto; }
-  .tool-row { display: flex !important; width: max-content; gap: 4px !important; }
-  .tool-group,
-  .tool-subgroup { gap: 4px; }
-  .tool-subgroup:first-child { grid-column: auto; }
-  .tool-options { margin: 0; }
-  .tree-height-input label,
-  .triangle-direction-control > span { font-size: 0; }
-  .tree-height-input input { width: 38px; }
-  .triangle-direction-control button { width: 28px; flex: none; }
-  .editor-grid-area { order: 1; padding: 8px; flex: 1; }
-  .tool-hotkey { display: none; }
-  .group-picker { flex-direction: row; align-items: center; margin: 0; }
-  .group-chips, .group-colors { flex-wrap: nowrap; }
-  .group-info span { display: none; }
-  .group-info button { white-space: nowrap; }
-}
 
-@media (max-width: 440px) {
-  .editor-sidebar { max-height: 60px; min-height: 60px; padding: 7px; }
-  .shadow-toggle,
-  .editor-sidebar .tool-btn,
-  .eraser-btn-full { width: 36px; height: 36px; min-width: 36px; }
+  .editor-tool-bar { display: flex; flex-shrink: 0; align-items: center; gap: 6px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .editor-tool-bar > button {
+    display: flex; flex: 0 0 auto; align-items: center; justify-content: center; width: 40px; height: 40px; padding: 0;
+    border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); font-size: 18px; cursor: pointer;
+  }
+  .editor-tool-bar > button:disabled { opacity: 0.35; }
+  .editor-tool-bar > .editor-tool-eraser[aria-pressed="true"] { background: var(--danger); border-color: var(--danger); }
+  .editor-tool-tabs { display: flex; flex: 1 1 0; min-width: 0; padding: 3px; border-radius: 11px; background: var(--surface-2); }
+  .editor-tool-tabs button {
+    position: relative; flex: 1 1 auto; height: 34px; padding: 0 4px; border: none; border-radius: 8px;
+    background: transparent; color: var(--text-dim); font-size: 13px; font-weight: 700; white-space: nowrap; cursor: pointer;
+  }
+  .editor-tool-tabs button[aria-pressed="true"] { background: var(--accent); color: var(--accent-contrast); }
+  /* 고른 도구가 다른 탭에 있으면 점으로 알린다. */
+  .editor-tool-tabs .has-tool:not([aria-pressed="true"])::after {
+    content: ''; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--accent);
+  }
+
+  .editor-section { display: none; }
+  .editor-section.is-tab {
+    display: flex; flex: 1 1 0; flex-wrap: wrap; align-content: flex-start; gap: 10px 14px; min-height: 0; margin: 0;
+    padding: 10px 12px 14px; border: none; overflow-y: auto; overscroll-behavior: contain;
+  }
+  .editor-section h3, .tool-hotkey, .select-hint { display: none; }
+  .tool-groups, .tool-subgroups { display: flex; flex-flow: row wrap; gap: 10px 14px; }
+  .tool-group-label { font-size: 11.5px; color: var(--text-dim); }
+  .tool-rows { margin-top: 0 !important; }
+  .tool-row { display: flex !important; flex-wrap: wrap; }
+  .editor-sidebar .tool-btn {
+    flex-direction: column; gap: 5px; width: 72px; height: 58px; padding: 0 2px; border-radius: 10px;
+    color: var(--text); font-size: 12px; line-height: 1;
+  }
+  .editor-sidebar .tool-btn.active { color: #fff; }
+  .editor-sidebar .tool-btn.terrain-fill-button { width: 88px; }
+  .editor-sidebar .tool-btn.terrain-fill-button.active { color: var(--text); }
+  .editor-sidebar .tool-emoji { font-size: 20px; }
+  .editor-sidebar .arch-tool-icon-tall { width: 20px; height: 20px; }
+  .editor-sidebar .arch-tool-icon-tall > span { top: -5px; left: 5px; font-size: 10px; }
+  .editor-sidebar .ground-remove-icon { width: 20px; height: 20px; font-size: 18px; }
+
+  /* 도구마다의 설정: 방향 · 높이 · 요구 질량 */
+  .tool-options { flex: 1 0 100%; margin: 2px 0; }
+  .tool-options button { min-width: 44px; min-height: 40px; }
+  .tree-height-input label { font-size: 13px; }
+  .tree-height-input input { width: 72px; height: 40px; font-size: 16px; }
+  .group-chips button, .group-colors button { width: 40px; height: 40px; }
+  .group-info { flex-wrap: wrap; font-size: 12.5px; }
+  .group-info span { flex: 0 0 auto; }
+  .group-info button { min-height: 32px; font-size: 13px; }
+
+  .size-controls { flex: 1 0 100%; gap: 12px; margin: 0; }
+  .size-controls label { font-size: 14px; color: var(--text); }
+  .size-controls input { height: 42px; font-size: 16px; }
+  .shadow-control { flex: 1 1 140px; margin: 0; }
+  .shadow-toggle { flex: 1 1 140px; width: auto; height: 44px; margin: 0; font-size: 13px; }
+  .shadow-control .shadow-toggle { width: 100%; }
+  .shadow-toggle.off { color: var(--text-dim); }
+  .shadow-direction-cycle { width: 34px; height: 34px; right: 5px; }
+  .shadow-control:has(.shadow-direction-cycle) .shadow-toggle { padding-right: 42px; }
 }

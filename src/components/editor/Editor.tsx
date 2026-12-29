@@ -10,6 +10,7 @@ import {
 import { paintCell, type EditorTool } from '../../utils/editorPaint';
 import { ButtonIcon, WallIcon } from './GroupIcon';
 import GroupPicker from './GroupPicker';
+import ToolbarIcon from './ToolbarIcon';
 import { GROUP_PALETTES } from './groupPalette';
 import { isPlayerInLaserBeam } from '../../engine/turn';
 import { cellConflicts } from '../../utils/tileRules';
@@ -20,6 +21,17 @@ import './Editor.css';
 export type { EditorTool };
 
 type TerrainFillMode = 'warm' | 'cool';
+// 좁은 화면에서는 도구를 한 묶음씩 탭으로 보여 준다. 넓은 화면에서는 모두 펼쳐져 있다(Editor.css).
+type ToolTab = 'map' | 'terrain' | 'tile' | 'object';
+const TOOL_TABS: { id: ToolTab; label: string }[] = [
+  { id: 'map', label: '맵' }, { id: 'terrain', label: '지형' }, { id: 'tile', label: '타일' }, { id: 'object', label: '오브젝트' },
+];
+const TAB_TOOLS: Partial<Record<ToolTab, EditorTool[]>> = {
+  terrain: ['removeGround', 'restoreGround'],
+  tile: ['warm', 'cool', 'crackWarm', 'crackCool', 'edgeArch1', 'edgeArch2', 'hole', 'goal'],
+};
+const tabOfTool = (tool: EditorTool): ToolTab | null => (tool === 'select' || tool === 'eraser' ? null
+  : TOOL_TABS.find(({ id }) => TAB_TOOLS[id]?.includes(tool))?.id ?? 'object');
 type Hotkey = { code: string; label: string; ctrlKey?: boolean; shiftKey?: boolean; altKey?: boolean };
 
 const DRAG_TOOLS: EditorTool[] = ['warm', 'cool', 'removeGround', 'restoreGround', 'flake', 'soulSwap', 'keyTile', 'yellowButton', 'yellowWall', 'redButton', 'redWall', 'hole', 'crackWarm', 'crackCool', 'wall', 'eraser'];
@@ -237,6 +249,7 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
 
   // === Undo / redo stacks ===
   const [undoStack, setUndoStack] = useState<Level[]>(initialSession?.undo ?? []);
+  const [toolTab, setToolTab] = useState<ToolTab>(() => tabOfTool(initialSession?.tool ?? 'select') ?? 'object');
   const [redoStack, setRedoStack] = useState<Level[]>(initialSession?.redo ?? []);
   // Snapshot the current level as one undo step. Call at the start of each discrete
   // edit gesture (e.g. mousedown), not on every drag frame.
@@ -1050,10 +1063,24 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
     </div>
   );
 
+  const sectionClass = (tab: ToolTab) => `editor-section ${toolTab === tab ? 'is-tab' : ''}`;
+
   return (
     <div className="editor">
       <div className="editor-sidebar">
-        <section className="editor-section">
+        <div className="editor-tool-bar">
+          <button type="button" onClick={undo} disabled={undoStack.length === 0} aria-label="실행취소"><ToolbarIcon name="undo" /></button>
+          <button type="button" onClick={redo} disabled={redoStack.length === 0} aria-label="다시 실행"><ToolbarIcon name="redo" /></button>
+          <div className="editor-tool-tabs" role="group" aria-label="도구 묶음">
+            {TOOL_TABS.map(({ id, label }) => (
+              <button key={id} type="button" aria-pressed={toolTab === id}
+                className={tabOfTool(selectedTool) === id ? 'has-tool' : ''} onClick={() => setToolTab(id)}>{label}</button>
+            ))}
+          </div>
+          <button type="button" className="editor-tool-eraser" aria-label="지우개" aria-pressed={selectedTool === 'eraser'}
+            onClick={() => selectTool('eraser')}>🧹</button>
+        </div>
+        <section className={sectionClass('map')}>
           <h3>맵</h3>
           <div className="size-controls">
             <label>
@@ -1088,7 +1115,7 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
           </button>
         </section>
 
-        <section className="editor-section">
+        <section className={sectionClass('terrain')}>
           <h3>지형</h3>
           <div className="tool-row" style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 6 }}>
             <button
@@ -1113,7 +1140,7 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
           </div>
         </section>
 
-        <section className="editor-section">
+        <section className={sectionClass('tile')}>
           <h3>타일</h3>
           <div className="tool-groups">
             {tileGroups.map((group) => (
@@ -1125,7 +1152,7 @@ const Editor = forwardRef<EditorToolbarApi, EditorProps>(function Editor({ level
           </div>
         </section>
 
-        <section className="editor-section">
+        <section className={sectionClass('object')}>
           <h3>오브젝트</h3>
           <div className="tool-groups">
             {objectGroups.map((group) => (

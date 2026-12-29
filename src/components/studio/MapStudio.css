@@ -31,6 +31,11 @@
 }
 @media (max-width: 900px) { .studio-grid { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 520px) { .studio-grid { grid-template-columns: 1fr; } }
+@media (max-width: 520px) {
+  .studio-list { padding: 20px 16px 48px; }
+  .studio-list-head { flex-direction: column; align-items: stretch; }
+  .studio-list-head-actions .btn { flex: 1 1 auto; white-space: nowrap; }
+}
 .studio-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -117,8 +122,39 @@
   border-left: 1px solid var(--border);
   transform: translateY(-50%);
 }
+.studio-more { position: relative; }
+.studio-narrow-only { display: none; }
 .studio-flash { color: var(--status-accepted); font-size: 13px; font-weight: 600; }
 .studio-dirty { color: var(--status-held); font-size: 12px; font-weight: 700; }
+
+/* 좁은 화면: 위 줄은 뒤로 · 제목 · 플레이 · 저장 · ⋯ 하나로 줄인다. 폭 기준은 Editor.css 와 같다. */
+@media (max-width: 720px) {
+  .studio-wide-only, .studio-toolbar .btn.studio-wide-only, .studio-toolbar-spacer { display: none; }
+  .studio-narrow-only { display: block; }
+  .studio-toolbar { position: relative; z-index: 30; flex-wrap: nowrap; gap: 8px; padding: 6px 10px; }
+  .studio-toolbar .btn, .studio-toolbar .btn.studio-toolbar-icon-btn { flex: 0 0 auto; width: 40px; height: 40px; padding: 0; }
+  .studio-toolbar .studio-back { font-size: 18px; }
+  .studio-toolbar-divider-before { margin-left: 0; }
+  .studio-toolbar-divider-before::before { display: none; }
+  /* 16px 보다 작은 입력칸은 iOS 가 화면을 확대한다. */
+  .studio-title-input { flex: 1 1 0; width: auto; min-width: 0; max-width: none; height: 40px; font-size: 16px; }
+  .studio-flash {
+    position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); padding: 7px 14px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow-lg); white-space: nowrap;
+  }
+  .studio-more-menu {
+    position: absolute; top: calc(100% + 8px); right: 0; width: 230px; padding: 6px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-lg);
+  }
+  .studio-more-menu p { padding: 8px 12px; color: var(--text-dim); font-size: 12px; font-weight: 600; }
+  .studio-more-menu button {
+    display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 0 12px;
+    border: none; border-radius: 9px; background: transparent; color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  .studio-more-menu button > span { width: 18px; text-align: center; }
+  .studio-more-menu button:active { background: var(--surface-2); }
+  .studio-more-menu .is-danger { color: var(--danger); }
+}
 
 .studio-editor-body {
   flex: 1;

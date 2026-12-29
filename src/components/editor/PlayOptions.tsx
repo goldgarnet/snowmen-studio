@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
-import { useEscapeKey } from '../../lib/useEscapeKey';
+import { useCallback, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
+import { useDismiss } from '../../lib/useDismiss';
 import { ANIMATION_SPEED_STEP, MAX_ANIMATION_SPEED, MIN_ANIMATION_SPEED } from '../../utils/animation';
 
 interface PlayOptionsProps {
@@ -17,16 +17,8 @@ export default function PlayOptions({
 }: PlayOptionsProps) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-  useEscapeKey(() => setOpen(false), open);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPress = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    document.addEventListener('pointerdown', onPress, true);
-    return () => document.removeEventListener('pointerdown', onPress, true);
-  }, [open]);
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(rootRef, open, close);
 
   // 메뉴에서 버튼을 고르면 닫는다. 애니메이션 · 속도는 판을 보며 맞추게 열어 둔다.
   const closeAfterPick = (event: ReactMouseEvent) => {

@@ -20,6 +20,8 @@ import UploadForm, { UploadPayload } from '../hub/UploadForm';
 import FolderForm, { FolderFormPayload } from '../hub/FolderForm';
 import FolderGlyph from '../hub/FolderGlyph';
 import MapThumbnail from '../hub/MapThumbnail';
+import ToolbarIcon from '../editor/ToolbarIcon';
+import EditorMenu from './EditorMenu';
 import SolutionRecorder from '../hub/SolutionRecorder';
 import { insertSolution, deleteSolutionsForMap } from '../../api/solutions';
 import ConfirmModal from '../common/ConfirmModal';
@@ -33,7 +35,6 @@ import './MapStudio.css';
 
 // 'opening' = 주소의 맵을 아직 열지 못함(불러오는 중·불러오기 실패)
 type View = 'list' | 'folder' | 'editor' | 'play' | 'opening';
-type ToolbarIconName = 'play' | 'undo' | 'redo' | 'reset' | 'export' | 'import' | 'save';
 const PAGE_SIZE = 8; // 4 columns × 2 rows
 const STUDIO_BASE = '/editor';
 // 저장 안 한 새 맵의 주소 키: '/editor/new' (플레이는 '/editor/new/play')
@@ -55,19 +56,6 @@ interface DraftRestoreTarget {
   draft: EditorDraft;
   map: MapRow | null;
   afterDiscard?: () => void;   // '+ 새 맵 만들기'에서 띄운 창이면 '삭제' 뒤 빈 새 맵으로
-}
-
-function ToolbarIcon({ name }: { name: ToolbarIconName }) {
-  const svgProps = { className: 'studio-toolbar-icon', viewBox: '0 0 24 24', 'aria-hidden': true };
-  switch (name) {
-    case 'play': return <svg {...svgProps}><path d="m9 5 10 7-10 7Z" fill="currentColor" stroke="none" /></svg>;
-    case 'undo': return <svg {...svgProps}><path d="M9 7 4 12l5 5M5 12h8a6 6 0 0 1 6 6" /></svg>;
-    case 'redo': return <svg {...svgProps}><path d="m15 7 5 5-5 5m4-5h-8a6 6 0 0 0-6 6" /></svg>;
-    case 'reset': return <svg {...svgProps}><path d="M5 7h14M10 11v6m4-6v6M9 7l1-3h4l1 3M7 7l1 14h8l1-14" /></svg>;
-    case 'export': return <svg {...svgProps}><path d="M12 15V3m0 0L8 7m4-4 4 4M5 13v7h14v-7" /></svg>;
-    case 'import': return <svg {...svgProps}><path d="M12 3v12m0 0-4-4m4 4 4-4M5 13v7h14v-7" /></svg>;
-    case 'save': return <svg {...svgProps}><path d="M5 3h11l3 3v15H5V3Zm3 0v6h8V3m-7 12h6" /></svg>;
-  }
 }
 
 function formatDate(iso: string): string {
@@ -846,24 +834,24 @@ export default function MapStudio({
     return (
       <div className="studio-editor">
         <div className="studio-toolbar">
-          <button className="btn btn-ghost" onClick={leaveEditor}>← {editFolderId ? '폴더' : '목록'}</button>
+          <button className="btn btn-ghost studio-back" onClick={leaveEditor} aria-label={editFolderId ? '폴더로' : '목록으로'}>←<span className="studio-wide-only"> {editFolderId ? '폴더' : '목록'}</span></button>
           <input
             className="field-input studio-title-input"
             value={editTitle}
             onChange={(e) => setEditTitle(e.target.value)}
             placeholder="맵 제목"
           />
-          {published && <span className="badge badge-accepted">허브 공개됨</span>}
-          {editFolderId && <span className="badge badge-draft">📁 폴더 맵</span>}
-          {isDirty && <span className="studio-dirty">● 저장 안 됨 · 임시 저장됨</span>}
+          {published && <span className="badge badge-accepted studio-wide-only">허브 공개됨</span>}
+          {editFolderId && <span className="badge badge-draft studio-wide-only">📁 폴더 맵</span>}
+          {isDirty && <span className="studio-dirty" title="저장 안 됨 · 임시 저장됨">●<span className="studio-wide-only"> 저장 안 됨 · 임시 저장됨</span></span>}
           <div className="studio-toolbar-spacer" />
           {flash && <span className="studio-flash">{flash}</span>}
-          <button className="btn" onClick={() => setShowExport(true)}
+          <button className="btn studio-wide-only" onClick={() => setShowExport(true)}
             title="snowmen-adventure 의 levels/L<번호>.json 에 그대로 붙여넣을 JSON 을 보여줍니다">
             📋 게임에 넣기
           </button>
           <button className="btn studio-toolbar-icon-btn" onClick={testPlay} title="플레이" aria-label="플레이"><ToolbarIcon name="play" /></button>
-          <div className="studio-toolbar-editor-actions" aria-label="에디터 동작">
+          <div className="studio-toolbar-editor-actions studio-wide-only" aria-label="에디터 동작">
             <button className="btn btn-sm studio-toolbar-icon-btn" onClick={() => editorRef.current?.undo()} disabled={!editorHistory.canUndo} title="실행취소" aria-label="실행취소"><ToolbarIcon name="undo" /></button>
             <button className="btn btn-sm studio-toolbar-icon-btn" onClick={() => editorRef.current?.redo()} disabled={!editorHistory.canRedo} title="다시 실행" aria-label="다시 실행"><ToolbarIcon name="redo" /></button>
             <button className="btn btn-sm studio-toolbar-icon-btn" onClick={() => editorRef.current?.reset()} title="초기화" aria-label="초기화"><ToolbarIcon name="reset" /></button>
@@ -873,8 +861,19 @@ export default function MapStudio({
           <button className="btn btn-primary studio-toolbar-icon-btn studio-toolbar-divider-before" onClick={save} title="저장" aria-label="저장"><ToolbarIcon name="save" /></button>
           {/* Folder maps are published together with their folder, not individually. */}
           {!editFolderId && (
-            <button className="btn btn-primary" onClick={() => setShowPublish(true)}>🚀 허브에 올리기</button>
+            <button className="btn btn-primary studio-wide-only" onClick={() => setShowPublish(true)}>🚀 허브에 올리기</button>
           )}
+          {/* 좁은 화면: 위 줄에는 자주 쓰는 것만 두고 나머지는 이름을 붙여 여기로. 실행취소는 아래 도구 쪽에 있다. */}
+          <EditorMenu>
+            {(published || editFolderId || isDirty) && (
+              <p>{[published && '허브 공개됨', editFolderId && '폴더 맵', isDirty && '저장 안 됨 · 임시 저장됨'].filter(Boolean).join(' · ')}</p>
+            )}
+            {!editFolderId && <button type="button" onClick={() => setShowPublish(true)}><span aria-hidden="true">🚀</span>허브에 올리기</button>}
+            <button type="button" onClick={() => setShowExport(true)}><span aria-hidden="true">📋</span>게임에 넣기</button>
+            <button type="button" onClick={() => editorRef.current?.exportCode()}><ToolbarIcon name="export" />레벨 코드 내보내기</button>
+            <button type="button" onClick={() => editorRef.current?.openImport()}><ToolbarIcon name="import" />레벨 코드 불러오기</button>
+            <button type="button" className="is-danger" onClick={() => editorRef.current?.reset()}><ToolbarIcon name="reset" />맵 초기화</button>
+          </EditorMenu>
         </div>
 
         <div className="studio-editor-body">
