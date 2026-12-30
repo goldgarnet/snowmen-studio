@@ -34,6 +34,7 @@ const { FULL, isCramped, lampPaths, measures, plateFace } = require('../../src/c
 const terrain = require('../../src/components/editor/board/terrain.ts');
 const { isPosed, motionAt } = require('../../src/components/editor/board/track.ts');
 const { TurnQueue, atOnce, playbackOf } = require('../../src/components/editor/useTurnPlayback.ts');
+const { fitBar } = require('../../src/components/editor/useBarFit.ts');
 const { advanceSolutionState, createSolutionState, encodeSolution, parseMoveCode } = require('../../src/utils/solution.ts');
 
 const OPTIONS = {
@@ -947,6 +948,55 @@ test('움직임 코드: 저장된 풀이와 같은 글자만 읽고, 소문자 �
   assert.equal(encodeSolution(read.moves), 'UDLRWM');
   assert.deepEqual(parseMoveCode('  \n'), { moves: [], bad: null });
   assert.deepEqual(parseMoveCode('UD LS R'), { moves: [], bad: { char: 'S', at: 4 } });
+});
+
+// ── 위 바는 한 줄(2026-12-31 사용자 요청) ──
+/** A bar whose parts are as wide as `widths` says after 0, 1, 2 … steps of shortening. The title shrinks when there is no room. */
+function fakeBar(room, widths, { title, slider = true }) {
+  const names = new Set();
+  const step = () => ['data-tuck', 'data-short', 'data-tight', 'data-spare'].filter((name) => names.has(name)).length;
+  class Part {
+    constructor(read) { this.read = read; this.classList = { contains: () => false }; }
+    get offsetWidth() { return this.read(); }
+  }
+  const others = () => widths.reduce((sum, list) => sum + list[Math.min(step(), list.length - 1)], 0) + 10 * widths.length;
+  const name = new Part(() => Math.max(0, Math.min(title, room - others())));
+  name.scrollWidth = title;
+  const parts = [name, ...widths.map((list) => new Part(() => list[Math.min(step(), list.length - 1)]))];
+  const bar = {
+    children: parts, clientWidth: room, step, wraps: () => names.has('data-wrap'),
+    querySelector: (what) => (what === '.sim-title' ? name : slider ? {} : null),
+    removeAttribute: (key) => names.delete(key), setAttribute: (key) => names.add(key),
+    toggleAttribute: (key, on) => (on ? names.add(key) : names.delete(key)),
+  };
+  const kept = [global.HTMLElement, global.getComputedStyle];
+  global.HTMLElement = Part;
+  global.getComputedStyle = () => ({ paddingLeft: '0px', paddingRight: '0px', columnGap: '10px', display: 'flex' });
+  try { fitBar(bar); } finally { [global.HTMLElement, global.getComputedStyle] = kept; }
+  return bar;
+}
+
+test('위 바: 한 줄에 다 들어갈 때까지만, 덜 쓰는 것부터 차례로 줄인다', () => {
+  const widths = [[80, 80, 80, 40], [900, 600, 450, 300, 200]];
+  const steps = [];
+  for (let room = 1400; room >= 340; room -= 1) {
+    const bar = fakeBar(room, widths, { title: 160 });
+    const step = bar.step();
+    assert.ok(!bar.wraps(), `폭 ${room}`);
+    const used = 20 + widths.reduce((sum, list) => sum + list[Math.min(step, list.length - 1)], 0);
+    assert.ok(room - used >= (step < 4 ? 140 : 56), `폭 ${room} 단계 ${step}: 이름 자리 ${room - used}`);
+    if (steps.at(-1) !== step) steps.push(step);
+  }
+  assert.deepEqual(steps, [0, 1, 2, 3, 4], '좁아질수록 한 단계씩');
+  assert.ok(fakeBar(300, widths, { title: 160 }).wraps(), '그래도 안 되면 잘리지 않고 두 줄이 된다');
+});
+
+test('위 바: 자리가 없어 0 으로 눌린 이름도 센다. 애니메이션을 꺼도 켰을 때의 자리를 친다', () => {
+  assert.equal(fakeBar(1000, [[80], [900, 600]], { title: 160 }).step(), 1, '이름이 들어갈 자리가 없으면 줄인다');
+  const room = 1170;
+  assert.equal(fakeBar(room, [[80], [900, 600]], { title: 160 }).step(), 0);
+  assert.equal(fakeBar(room, [[80], [900 - 266, 600]], { title: 160, slider: false }).step(), 0);
+  assert.equal(fakeBar(room - 40, [[80], [900 - 266, 600]], { title: 160, slider: false }).step(), fakeBar(room - 40, [[80], [900, 600]], { title: 160 }).step());
 });
 
 test('굴러온 공에 맞은 공은 뒤에 선 작은 눈사람에게까지 밀린다(크기가 바뀌어도)', () => {

@@ -13,6 +13,7 @@ import Grid from '../editor/Grid';
 import PlayIcon from '../editor/PlayIcon';
 import PlayOptions from '../editor/PlayOptions';
 import { makeFxCue, type GridFxCue } from '../editor/gridFx';
+import { useBarFit } from '../editor/useBarFit';
 import { atOnce, playbackOf, useTurnPlayback } from '../editor/useTurnPlayback';
 import type { Level } from '../../types';
 import { TICK_MS } from '../../utils/animation';
@@ -133,11 +134,16 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
       // D/A 는 물리 키(e.code)로 본다 — 한글 입력 상태에서도 동작하도록.
       if (e.key === 'ArrowRight' || e.code === 'KeyD') goNext();
       else if (e.key === 'ArrowLeft' || e.code === 'KeyA') goPrev();
-      else if (e.key === ' ') { e.preventDefault(); setAuto((a) => !a); }
+      else if (e.key === ' ') setAuto((a) => !a);
+      else return;
+      e.preventDefault(); // 방금 끈 속도 슬라이더에 포커스가 남아 있어도 스텝만 넘긴다
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [goNext, goPrev]);
+
+  const heading = `풀이 보기 · ${title || '플레이'}`;
+  const barRef = useBarFit(`${heading}/${total}/${moveNames}`);
 
   if (!startLevel || !moves || !state) {
     return (
@@ -154,12 +160,12 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
   return (
     <div className="play-view">
       <div className="simulator">
-        <div className="sim-topbar">
-          <button className="btn btn-ghost sim-back" onClick={onClose}>← 상세로</button>
-          <span className="sim-title">풀이 보기 · {title || '플레이'}</span>
+        <div className="sim-topbar" data-fit ref={barRef}>
+          <button className="btn btn-ghost sim-back" onClick={onClose} aria-label="상세로" title="상세로"><span>←<span className="sim-far"> 상세로</span></span></button>
+          <span className="sim-title" title={heading}>{heading}</span>
           <span className="sim-info">
             <Steady fits={[`${total}/${total}`]} align="right">{step}/{total}</Steady> 스텝
-            <span className="sim-wide-only">
+            <span className="sim-wide-only sim-far">
               <Steady fits={[...moveNames, CLEARED].map((name) => ` · ${name}`)}>
                 {state.status === 'cleared' && !frameLevel ? ` · ${CLEARED}` : lastMove && ` · ${MOVE_LABEL[lastMove]}`}
               </Steady>
@@ -167,17 +173,18 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
           </span>
           <PlayOptions animationEnabled={animationEnabled} onAnimationToggle={handleAnimationToggle}
             animationSpeed={animationSpeed} onAnimationSpeed={setAnimationSpeed} speedLabel="애니메이션 속도">
-            <button className="sim-wide-only" onClick={goFirst} disabled={step === 0}><PlayIcon name="first" size={15} /> 처음</button>
-            <button className="sim-wide-only" onClick={goPrev} disabled={step === 0}><PlayIcon name="prev" size={15} /> 이전</button>
-            <button className="btn btn-primary sim-wide-only" onClick={() => setAuto((a) => !a)} disabled={atEnd}>
-              <PlayIcon name={auto ? 'pause' : 'play'} size={15} /> <Steady fits={['자동재생']} align="center">{auto ? '정지' : '자동재생'}</Steady>
+            <button className="sim-wide-only" onClick={goFirst} disabled={step === 0} aria-label="처음" title="처음"><PlayIcon name="first" size={15} /><span className="sim-word"> 처음</span></button>
+            <button className="sim-wide-only" onClick={goPrev} disabled={step === 0} aria-label="이전" title="이전"><PlayIcon name="prev" size={15} /><span className="sim-word"> 이전</span></button>
+            <button className="btn btn-primary sim-wide-only" onClick={() => setAuto((a) => !a)} disabled={atEnd}
+              aria-label={auto ? '정지' : '자동재생'} title={auto ? '정지' : '자동재생'}>
+              <PlayIcon name={auto ? 'pause' : 'play'} size={15} /><span className="sim-far"> <Steady fits={['자동재생']} align="center">{auto ? '정지' : '자동재생'}</Steady></span>
             </button>
             <label
               className="sol-speed"
               title="자동재생 속도 — 드래그하거나 마우스 휠로 조절"
               onWheel={(e) => setSpeed((v) => Math.min(MAX_SPEED, Math.max(MIN_SPEED, v + (e.deltaY < 0 ? 1 : -1))))}
             >
-              자동재생 속도
+              <span><span className="sim-word">자동재생 </span>속도</span>
               <input
                 type="range"
                 min={MIN_SPEED}
@@ -188,8 +195,8 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
               />
               <span className="sol-speed-val">{speed}칸/초</span>
             </label>
-            <button className="sim-wide-only" onClick={goNext} disabled={atEnd}>다음 <PlayIcon name="next" size={15} /></button>
-            <button className="sim-wide-only" onClick={goLast} disabled={atEnd}>끝 <PlayIcon name="last" size={15} /></button>
+            <button className="sim-wide-only" onClick={goNext} disabled={atEnd} aria-label="다음" title="다음"><span className="sim-word">다음 </span><PlayIcon name="next" size={15} /></button>
+            <button className="sim-wide-only" onClick={goLast} disabled={atEnd} aria-label="끝" title="끝"><span className="sim-word">끝 </span><PlayIcon name="last" size={15} /></button>
           </PlayOptions>
         </div>
 

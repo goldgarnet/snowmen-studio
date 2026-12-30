@@ -38,6 +38,13 @@
 .sim-topbar > .sim-info { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .sim-options { display: contents; }
 .sim-options .sim-controls { margin-left: 0; }
+.sim-more {
+  align-items: center; justify-content: center; flex-shrink: 0;
+  width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); color: var(--text-dim); cursor: pointer;
+}
+.sim-more:hover, .sim-more[aria-expanded="true"] { background: var(--surface-2); color: var(--text); }
+.sim-settings { display: contents; }
 .sim-more, .sim-narrow-only, .dpad-aux .sim-narrow-only { display: none; }
 
 .sim-animation-toggle {
@@ -173,6 +180,7 @@
 }
 
 .sim-touch-pad { display: flex; flex-direction: column; align-items: center; gap: 14px; flex-shrink: 0; }
+.sim-touch-pad.sim-narrow-only { display: none; } /* 휴대폰에서만: 넓은 화면에서는 위 바에 같은 단추가 있다 */
 .sim-swipe-hint { display: none; }
 
 .dpad {
@@ -254,19 +262,14 @@
   .sim-topbar .sim-back { padding: 0 8px; }
   .sim-title { flex: 1 1 auto; min-width: 0; margin-left: 0; }
   .sim-info { flex-shrink: 0; font-size: 12px; }
-  .sim-options .sim-more {
-    display: flex; align-items: center; justify-content: center; flex-shrink: 0;
-    width: 38px; height: 38px; border: 1px solid var(--line); border-radius: 10px;
-    background: var(--surface); color: var(--text-dim); cursor: pointer;
-  }
-  .sim-more[aria-expanded="true"] { background: var(--surface-2); color: var(--text); }
+  .sim-options .sim-more { display: flex; }
   .sim-options .sim-controls { display: none; }
   .sim-options .sim-controls.is-open {
     display: flex; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 8px;
     position: absolute; top: calc(100% + 6px); right: 12px; width: min(280px, calc(100% - 24px)); padding: 12px;
     background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-lg);
   }
-  .sim-options .sim-controls > * { min-height: 44px; width: 100%; font-size: 13px; }
+  .sim-options .sim-controls > *, .sim-options .sim-settings > * { min-height: 44px; width: 100%; font-size: 13px; }
   .sim-options .sim-controls input[type="range"] { flex: 1; min-width: 0; }
   .sim-notice { min-height: 36px; padding: 4px 12px; font-size: 12px; }
   .sim-notice:not(.is-cleared, .is-over), [data-theme="dark"] .sim-notice:not(.is-cleared, .is-over) {
@@ -274,6 +277,37 @@
   }
   .sim-help { gap: 12px; padding: 6px 12px; }
   .sim-help span { font-size: 11px; }
+}
+
+/* ---- 위 바는 한 줄: 다 들어가지 않으면 덜 쓰는 것부터 줄인다. 언제 무엇을 줄일지는 useBarFit.ts 가 자리를 재서 정한다 ---- */
+@media (min-width: 761px) {
+  .sim-topbar[data-fit] { position: relative; z-index: 30; flex-wrap: nowrap; }
+  .sim-topbar[data-fit] .sim-controls { flex-shrink: 0; flex-wrap: nowrap; }
+  .sim-topbar[data-fit] .sim-info { flex-shrink: 0; }
+  /* 크기는 바로 바뀌어야 한다: 서서히 바뀌면 useBarFit.ts 가 바뀌는 도중의 폭을 잰다. */
+  .sim-topbar[data-fit] :is(button, label) { flex-shrink: 0; white-space: nowrap; transition-property: color, background-color, border-color, box-shadow, opacity; }
+  .sim-topbar[data-wrap], .sim-topbar[data-wrap] .sim-controls { flex-wrap: wrap; }
+  .sim-topbar[data-wrap] .sim-controls { flex-shrink: 1; }
+
+  .sim-topbar[data-tuck] .sim-more { display: flex; order: 1; }
+  .sim-topbar[data-tuck] .sim-settings { display: none; }
+  .sim-topbar[data-tuck] .is-open .sim-settings {
+    display: flex; flex-direction: column; gap: 8px;
+    position: absolute; top: calc(100% + 6px); right: 14px; width: 280px; padding: 12px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-lg);
+  }
+  .sim-topbar[data-tuck] .sim-settings > * { min-height: 44px; font-size: 13px; }
+  .sim-topbar[data-tuck] .sim-settings input[type="range"] { flex: 1; min-width: 0; }
+
+  .sim-topbar[data-short] .sim-word { display: none; }
+  .sim-topbar[data-short] .sim-controls button { padding-inline: 11px; }
+
+  .sim-topbar[data-tight] { gap: 9px; padding-inline: 14px; }
+  .sim-topbar[data-tight] .sim-controls { gap: 6px; }
+  .sim-topbar[data-tight] .sim-far { display: none; }
+  .sim-topbar[data-tight] .sol-speed input[type="range"] { width: 64px; }
+
+  .sim-topbar[data-spare] .sim-spare { display: none; }
 }
 
 @media (max-height: 520px) and (min-width: 761px) {

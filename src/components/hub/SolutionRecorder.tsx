@@ -17,6 +17,7 @@ import MoveCodeModal from '../editor/MoveCodeModal';
 import PlayIcon from '../editor/PlayIcon';
 import PlayOptions from '../editor/PlayOptions';
 import { makeFxCue, type GridFxCue } from '../editor/gridFx';
+import { useBarFit } from '../editor/useBarFit';
 import { atOnce, playbackOf, useTurnPlayback } from '../editor/useTurnPlayback';
 import { useHeldInput, playKeyCommand, type CommandOutcome, type PlayCommand } from '../editor/useHeldInput';
 import { loadAnimationPrefs, saveAnimationPrefs } from '../editor/playPrefs';
@@ -317,6 +318,8 @@ export default function SolutionRecorder({
 
   const cancelTouch = useCallback(() => { touchStartRef.current = null; }, []);
 
+  const barRef = useBarFit([heading, backLabel, checkpoint?.turnCount, `${state?.turnCount}`.length, `${moves.length}`.length].join('/'));
+
   if (!startLevel || !state) {
     return (
       <div className="play-view">
@@ -332,20 +335,20 @@ export default function SolutionRecorder({
   return (
     <div className="play-view">
       <div className="simulator">
-        <div className="sim-topbar">
-          <button className="btn btn-ghost sim-back" onClick={onCancel} disabled={saving}>← {backLabel}</button>
-          <span className="sim-title">{heading}</span>
+        <div className="sim-topbar" data-fit ref={barRef}>
+          <button className="btn btn-ghost sim-back" onClick={onCancel} disabled={saving} aria-label={backLabel} title={backLabel}><span>←<span className="sim-far"> {backLabel}</span></span></button>
+          <span className="sim-title" title={heading}>{heading}</span>
           <span className="sim-info">
-            <Steady fits={[<>턴 999<span className="sim-wide-only"> · 입력 999</span></>]} align="right">
-              턴 {state.turnCount}<span className="sim-wide-only"> · 입력 {moves.length}</span>
+            <Steady fits={[<>턴 999<span className="sim-wide-only sim-word"> · 입력 999</span></>]} align="right">
+              턴 {state.turnCount}<span className="sim-wide-only sim-word"> · 입력 {moves.length}</span>
             </Steady>
           </span>
           <PlayOptions animationEnabled={animationEnabled} onAnimationToggle={handleAnimationToggle}
             animationSpeed={animationSpeed} onAnimationSpeed={setAnimationSpeed}>
-            <button className="sim-wide-only" {...holdButton('undo')} disabled={moves.length === 0 || saving}>되돌리기 (Z)</button>
-            <button className="sim-wide-only" onClick={() => dispatch('reset')} disabled={moves.length === 0 || saving}>초기화 (R)</button>
-            <button onClick={saveCheckpoint} disabled={disabled}>
-              {checkpoint ? '세이브포인트 덮어쓰기' : '세이브포인트 저장'}
+            <button className="sim-wide-only sim-spare" {...holdButton('undo')} disabled={moves.length === 0 || saving}>되돌리기<span className="sim-word"> (Z)</span></button>
+            <button className="sim-wide-only sim-spare" onClick={() => dispatch('reset')} disabled={moves.length === 0 || saving}>초기화<span className="sim-word"> (R)</span></button>
+            <button onClick={saveCheckpoint} disabled={disabled} title={`세이브포인트 ${checkpoint ? '덮어쓰기' : '저장'}`}>
+              <span className="sim-spare">세이브포인트 </span>{checkpoint ? '덮어쓰기' : '저장'}
             </button>
             {checkpoint && (
               <button onClick={resumeCheckpoint} disabled={saving}>
@@ -354,7 +357,7 @@ export default function SolutionRecorder({
             )}
             <button onClick={openMoveCode} disabled={saving}>움직임 코드</button>
             <button className={`btn btn-primary sim-wide-only ${cleared ? 'is-calling' : ''}`} onClick={save} disabled={!cleared || saving}>
-              {saving ? '등록 중…' : '풀이 등록'}
+              <Steady fits={['풀이 등록']} align="center">{saving ? '등록 중…' : '풀이 등록'}</Steady>
             </button>
           </PlayOptions>
         </div>
