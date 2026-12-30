@@ -1,0 +1,5 @@
+/* Every text lies in the same cell of the grid, so the cell is as wide as the longest one. The first of those that are not
+   seen gives the base line, also while there is nothing to show. */
+.steady { display: inline-grid; align-items: baseline; white-space: pre; font-variant-numeric: tabular-nums; }
+.steady > * { grid-area: 1 / 1; }
+.steady-room { visibility: hidden; }

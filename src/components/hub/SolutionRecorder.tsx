@@ -11,6 +11,7 @@ import {
   StepState,
 } from '../../utils/solution';
 import { soulChangedBody } from '../../utils/level';
+import Steady from '../common/Steady';
 import Grid from '../editor/Grid';
 import MoveCodeModal from '../editor/MoveCodeModal';
 import PlayIcon from '../editor/PlayIcon';
@@ -334,7 +335,11 @@ export default function SolutionRecorder({
         <div className="sim-topbar">
           <button className="btn btn-ghost sim-back" onClick={onCancel} disabled={saving}>← {backLabel}</button>
           <span className="sim-title">{heading}</span>
-          <span className="sim-info">턴 {state.turnCount}<span className="sim-wide-only"> · 입력 {moves.length}</span></span>
+          <span className="sim-info">
+            <Steady fits={[<>턴 999<span className="sim-wide-only"> · 입력 999</span></>]} align="right">
+              턴 {state.turnCount}<span className="sim-wide-only"> · 입력 {moves.length}</span>
+            </Steady>
+          </span>
           <PlayOptions animationEnabled={animationEnabled} onAnimationToggle={handleAnimationToggle}
             animationSpeed={animationSpeed} onAnimationSpeed={setAnimationSpeed}>
             <button className="sim-wide-only" {...holdButton('undo')} disabled={moves.length === 0 || saving}>되돌리기 (Z)</button>
@@ -364,7 +369,7 @@ export default function SolutionRecorder({
                   ? '💀 게임 오버 — 세이브포인트부터 이어할 수 있어요.'
                   : <>💀 게임 오버 — 되돌리기<span className="sim-wide-only">(Z)</span>나 초기화<span className="sim-wide-only">(R)</span>로 다시 시도하세요.</>
                 : replay
-                  ? <>움직임 코드 재생 중 · {moves.length}/{replay.length} <button className="sim-stop" onClick={() => setReplay(null)}>멈추기</button></>
+                  ? <>움직임 코드 재생 중 · <Steady fits={[`${replay.length}`]} align="right">{moves.length}</Steady>/{replay.length} <button className="sim-stop" onClick={() => setReplay(null)}>멈추기</button></>
                   : <>
                     <span className="sim-wide-only">맵을 플레이하세요. 클리어하면 이 플레이를 풀이로 등록할 수 있어요.</span>
                     <span className="sim-narrow-only">밀어서 이동 · 두 번 탭하면 대기</span>

@@ -3,6 +3,7 @@ import { GameState } from '../../types';
 import { executeTurn, executeSkipTurn, cycleSoul, isLevelCleared } from '../../engine/turn';
 import { ANIMATION_SPEED_STEP, MAX_ANIMATION_SPEED, MIN_ANIMATION_SPEED } from '../../utils/animation';
 import { nameSwappedBodies, soulChangedBody } from '../../utils/level';
+import Steady from '../common/Steady';
 import Grid from './Grid';
 import { makeFxCue, type GridFxCue } from './gridFx';
 import { atOnce, playbackOf, useTurnPlayback } from './useTurnPlayback';
@@ -191,7 +192,7 @@ export default function Simulator({ gameState, setGameState, onBack, backLabel =
         )}
         {title != null && <span className="sim-title">{title}</span>}
         <div className="sim-controls">
-          <span className="sim-info">턴 {gameState.turnCount}</span>
+          <span className="sim-info"><Steady fits={['턴 999']} align="right">턴 {gameState.turnCount}</Steady></span>
           <label className={`sim-animation-toggle ${animationEnabled ? 'is-on' : ''}`}>
             <input
               type="checkbox"

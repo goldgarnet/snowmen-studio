@@ -8,6 +8,7 @@ import {
   MOVE_LABEL,
   SolutionMove,
 } from '../../utils/solution';
+import Steady from '../common/Steady';
 import Grid from '../editor/Grid';
 import PlayIcon from '../editor/PlayIcon';
 import PlayOptions from '../editor/PlayOptions';
@@ -37,6 +38,8 @@ const MIN_SPEED = 1;
 const MAX_SPEED = 20;
 const DEFAULT_SPEED = 6;
 
+const CLEARED = '✅ 클리어';
+
 // Replays a stored 풀이 step by step. Derived steps are cached, so normal forward
 // playback executes only the next move instead of replaying every preceding move.
 export default function SolutionPlayer({ code, solution, title, onClose }: SolutionPlayerProps) {
@@ -60,6 +63,8 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
 
   const atEnd = step >= total;
   const lastMove = step > 0 && moves ? moves[step - 1] : null;
+  /** Every move this solution makes, for the place of the last one (Steady). */
+  const moveNames = useMemo(() => [...new Set(moves)].map((move) => MOVE_LABEL[move]), [moves]);
 
   // 이동 애니메이션 — 플레이 화면(Simulator·SolutionRecorder)과 같은 턴 프레임 재생.
   // 한 스텝 앞으로 갈 때만 그 턴의 프레임을 보여 준다. 뒤로·처음·끝은 바로 넘어간다.
@@ -153,15 +158,19 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
           <button className="btn btn-ghost sim-back" onClick={onClose}>← 상세로</button>
           <span className="sim-title">풀이 보기 · {title || '플레이'}</span>
           <span className="sim-info">
-            {step}/{total} 스텝{lastMove && <span className="sim-wide-only"> · {MOVE_LABEL[lastMove]}</span>}
-            {state.status === 'cleared' && !frameLevel && <span className="sim-wide-only"> · ✅ 클리어</span>}
+            <Steady fits={[`${total}/${total}`]} align="right">{step}/{total}</Steady> 스텝
+            <span className="sim-wide-only">
+              <Steady fits={[...moveNames, CLEARED].map((name) => ` · ${name}`)}>
+                {state.status === 'cleared' && !frameLevel ? ` · ${CLEARED}` : lastMove && ` · ${MOVE_LABEL[lastMove]}`}
+              </Steady>
+            </span>
           </span>
           <PlayOptions animationEnabled={animationEnabled} onAnimationToggle={handleAnimationToggle}
             animationSpeed={animationSpeed} onAnimationSpeed={setAnimationSpeed} speedLabel="애니메이션 속도">
             <button className="sim-wide-only" onClick={goFirst} disabled={step === 0}><PlayIcon name="first" size={15} /> 처음</button>
             <button className="sim-wide-only" onClick={goPrev} disabled={step === 0}><PlayIcon name="prev" size={15} /> 이전</button>
             <button className="btn btn-primary sim-wide-only" onClick={() => setAuto((a) => !a)} disabled={atEnd}>
-              <PlayIcon name={auto ? 'pause' : 'play'} size={15} /> {auto ? '정지' : '자동재생'}
+              <PlayIcon name={auto ? 'pause' : 'play'} size={15} /> <Steady fits={['자동재생']} align="center">{auto ? '정지' : '자동재생'}</Steady>
             </button>
             <label
               className="sol-speed"
@@ -189,7 +198,7 @@ export default function SolutionPlayer({ code, solution, title, onClose }: Solut
             ? (state.status === 'cleared' ? '✅ 풀이 끝 — 맵을 클리어했습니다.' : '풀이 끝 지점입니다.')
             : <>
               <span className="sim-wide-only">등록된 풀이입니다. 스텝을 넘기며 확인하세요. (←/→, Space=재생)</span>
-              <span className="sim-narrow-only">{lastMove ? MOVE_LABEL[lastMove] : '등록된 풀이입니다.'}</span>
+              <span className="sim-narrow-only">{lastMove ? <Steady fits={moveNames}>{MOVE_LABEL[lastMove]}</Steady> : '등록된 풀이입니다.'}</span>
             </>}</span>
         </div>
 

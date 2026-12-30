@@ -90,7 +90,7 @@
   cursor: pointer;
 }
 .sim-animation-speed output {
-  min-width: 30px;
+  min-width: 42px; /* 0.10배 ~ 5배: 끌어도 옆이 밀리지 않게 */
   color: var(--text);
   font-variant-numeric: tabular-nums;
   text-align: right;
